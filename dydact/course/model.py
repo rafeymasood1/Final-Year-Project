@@ -1,7 +1,7 @@
 """Course data: load a lesson JSON and check it. No Qt here, so it is easy to test.
 
 A lesson is a list of steps. A step has a type and some text to say:
-    info   text only, the user presses Next
+    info   narration advances automatically; muted learners press Next
     do     `target` is a node id (or name) from contexts.json; Dydact highlights it on screen and the
            lesson moves on when the user has clicked through to it
     try    the user does something on the canvas (which Dydact cannot see) and presses "I did it"
@@ -9,9 +9,9 @@ A lesson is a list of steps. A step has a type and some text to say:
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 STEP_TYPES = ("info", "do", "try")
 
@@ -25,6 +25,8 @@ class CourseStep:
     type: str
     say: str
     target: str = ""
+    presentation: str = ""
+    phrases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,9 @@ def load_lesson(path: Path) -> Lesson:
     except json.JSONDecodeError as e:
         raise CourseError(f"{path} is not valid JSON: {e}") from None
     try:
-        steps = tuple(CourseStep(s["type"], s["say"], s.get("target", "")) for s in data["steps"])
+        steps = tuple(CourseStep(s["type"], s["say"], s.get("target", ""),
+                                 s.get("presentation", ""), tuple(s.get("phrases", ())))
+                      for s in data["steps"])
         return Lesson(data.get("id", Path(path).stem), data["title"], data.get("goal", ""),
                       steps, data.get("summary", ""), data.get("app", ""))
     except (KeyError, TypeError) as e:
@@ -62,6 +66,13 @@ def problems(lesson: Lesson, known: Callable[[str], bool]) -> list[str]:
             out.append(f"step {i}: unknown type {s.type!r} (use {', '.join(STEP_TYPES)})")
         if not s.say.strip():
             out.append(f"step {i}: empty text")
+        if s.presentation not in ("", "kinetic"):
+            out.append(f"step {i}: unknown presentation {s.presentation!r}")
+        if s.presentation == "kinetic":
+            if s.type != "info":
+                out.append(f"step {i}: kinetic presentation requires an info step")
+            if not s.phrases or any(not isinstance(p, str) or not p.strip() for p in s.phrases):
+                out.append(f"step {i}: kinetic presentation requires nonempty text phrases")
         if s.type == "do":
             if not s.target:
                 out.append(f"step {i}: 'do' step has no target")

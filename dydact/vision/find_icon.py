@@ -37,6 +37,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from itertools import islice
 from pathlib import Path
 
 import cv2
@@ -653,22 +654,30 @@ class IconFinder:
             else [(0, 0, gray.shape[1], gray.shape[0])]
         )
 
-        def search(job):
-            stem, scale, template = job
-            hits = []
+        # Both reference states usually have the same dimensions. Their crops
+        # and center masks are identical, so prepare these once per size.
+        crops = {}
+        for _, _, template in jobs:
             th, tw = template.shape
+            if template.shape in crops:
+                continue
+            prepared = []
             for x, y, w, h in regions:
-                # Extra context lets a template straddle a crop edge without losing its center.
                 left, top = max(0, x - tw), max(0, y - th)
-                right, bottom = (
-                    min(gray.shape[1], x + w + tw),
-                    min(gray.shape[0], y + h + th),
-                )
+                right = min(gray.shape[1], x + w + tw)
+                bottom = min(gray.shape[0], y + h + th)
                 crop = gray[top:bottom, left:right]
                 mask = np.zeros(crop.shape, dtype=bool)
                 mask[y - top : y + h - top, x - left : x + w - left] = True
                 if visible is not None:
                     mask &= visible[top:bottom, left:right]
+                prepared.append((x, y, w, h, left, top, crop, mask))
+            crops[template.shape] = prepared
+
+        def search(job):
+            stem, scale, template = job
+            hits = []
+            for x, y, w, h, left, top, crop, mask in crops[template.shape]:
                 for m in peaks(
                     crop,
                     icon,
@@ -704,7 +713,7 @@ class IconFinder:
             if not themed or self._themed(icon, i)
         ]
         for scales in (nearby, set(COARSE) - nearby):
-            jobs = [
+            jobs = (
                 (
                     self._template(icon, i, s),
                     s,
@@ -720,9 +729,12 @@ class IconFinder:
                 if flyout
                 or m.score + MARGIN < 1
                 or (selection and icon in _SELECTION_TOOLS)
-            ]
-            if any(self._pool.map(lambda j: rival_wins(gray, m, *j), jobs)):
-                return True
+            )
+            # Executor.map eagerly submits its input. Bound each batch so an
+            # early rejection does not leave thousands of comparisons queued.
+            while batch := list(islice(jobs, 32)):
+                if any(self._pool.map(lambda j: rival_wins(gray, m, *j), batch)):
+                    return True
         return False
 
 

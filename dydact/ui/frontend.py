@@ -13,7 +13,7 @@ The "-" and "×" buttons hide the dialog and leave the D button available.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QStringListModel, Qt, Signal, Slot
+from PySide6.QtCore import QRect, QStringListModel, Qt, Signal, Slot
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..course.page import PRIMARY, SECONDARY
 from ..overlay.overlay import ACCENT
 
 MARGIN = 12  # logical px between the box and the screen / taskbar edge
@@ -39,7 +40,7 @@ CARD_PAD = 12  # inner padding of the page card (left/right)
 
 TITLES = {
     "query": "What do you want to do?",
-    "course": "Course mode",
+    "course": "Your next move",
     "settings": "Settings",
 }
 
@@ -47,7 +48,7 @@ STYLE = f"""
 QFrame#panel {{
     background: rgba(24, 24, 32, 240);
     border: 1px solid {ACCENT.name()};
-    border-radius: 10px;
+    border-radius: 16px;
 }}
 QLabel {{ color: #E6E6F0; font: 10pt "Segoe UI"; }}
 QLabel#title {{ font: 600 10pt "Segoe UI"; }}
@@ -91,6 +92,7 @@ class PromptBox(QWidget):
     submitted = Signal(str)  # text typed in query mode
     quit_requested = Signal()
     mode_changed = Signal(str)  # "query" | "course" | "settings"
+    folded = Signal()
     settings_changed = Signal(bool, int)  # fast_capture, hide_delay_ms
 
     def __init__(self, screen, suggestions: list[str] = (), width: int = PANEL_W):
@@ -166,11 +168,42 @@ class PromptBox(QWidget):
             page.hide()
         self.card.hide()
 
+        # Immersive lessons use an action strip, never an empty lesson card.
+        self.course_controls = QFrame(objectName="panel")
+        controls = QHBoxLayout(self.course_controls)
+        controls.setContentsMargins(10, 8, 10, 8)
+        controls.setSpacing(6)
+        self.compact_back = QPushButton("Back", cursor=Qt.PointingHandCursor)
+        self.compact_replay = QPushButton("Replay", cursor=Qt.PointingHandCursor)
+        self.compact_mute = QPushButton("Mute", cursor=Qt.PointingHandCursor)
+        self.compact_next = QPushButton("I did it", cursor=Qt.PointingHandCursor)
+        for button, source in ((self.compact_back, self.course_page.back_btn),
+                               (self.compact_replay, self.course_page.replay_btn),
+                               (self.compact_mute, self.course_page.mute_btn),
+                               (self.compact_next, self.course_page.next_btn)):
+            button.setStyleSheet(PRIMARY if button is self.compact_next else SECONDARY)
+            button.clicked.connect(source.click)
+            controls.addWidget(button)
+        self.course_controls.hide()
+
+        # Narration controls remain reachable through D when no panel is needed.
+        menu_layout = self.menu.layout()
+        self.menu_replay = QPushButton("Replay narration", objectName="item")
+        self.menu_mute = QPushButton("Mute narration", objectName="item")
+        self.menu_back = QPushButton("Previous step", objectName="item")
+        for index, (button, source) in enumerate(((self.menu_replay, self.course_page.replay_btn),
+                                                (self.menu_mute, self.course_page.mute_btn),
+                                                (self.menu_back, self.course_page.back_btn))):
+            button.clicked.connect(lambda _=False, source=source: self._course_action(source))
+            menu_layout.insertWidget(index, button)
+            button.hide()
+
         root = QVBoxLayout(self)
         root.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(8)
         root.addWidget(self.card, 0, Qt.AlignRight)
+        root.addWidget(self.course_controls, 0, Qt.AlignRight)
         root.addWidget(self.menu, 0, Qt.AlignRight)
         root.addWidget(self.logo, 0, Qt.AlignRight)
 
@@ -261,6 +294,7 @@ class PromptBox(QWidget):
         self.card.hide()
         self.menu.hide()
         self._mode = None
+        self.folded.emit()
         for b in self._menu_buttons.values():
             b.setProperty("active", False)
             b.style().unpolish(b)
@@ -273,36 +307,94 @@ class PromptBox(QWidget):
 
     # ---- placement ----
     def _fit(self):
-        if not self.card.isHidden():
-            w = self._panel_w
-        elif not self.menu.isHidden():
-            w = MENU_W
-        else:
-            w = LOGO
-        self.setFixedWidth(w)
         self.dock()
+
+    def _course_action(self, source):
+        self.menu.hide()
+        source.click()
+        self._fit()
+
+    def _sync_surfaces(self):
+        page = self.course_page
+        immersive = self._mode == "course" and page.immersive
+        has_content = self._mode != "course" or bool(page.text.text().strip() or page.hint.text().strip())
+        self.card.setVisible(self._mode is not None and not immersive and has_content)
+        needs_action = not page.next_btn.isHidden() and page.next_btn.isEnabled()
+        self.course_controls.setVisible(immersive and needs_action)
+        self.compact_back.setVisible(page.back_btn.isEnabled())
+        self.compact_next.setText(page.next_btn.text())
+        self.compact_mute.setText(page.mute_btn.text())
+        self.compact_replay.setEnabled(page.replay_btn.isEnabled())
+        self.compact_replay.setToolTip(page.replay_btn.toolTip())
+        self.menu_replay.setVisible(immersive)
+        self.menu_replay.setEnabled(page.replay_btn.isEnabled())
+        self.menu_mute.setVisible(immersive)
+        self.menu_mute.setText("Unmute narration" if page.mute_btn.isChecked() else "Mute narration")
+        self.menu_back.setVisible(immersive and page.back_btn.isEnabled())
+        if self._mode == "course":
+            text_width = page.text.fontMetrics().horizontalAdvance(page.text.text())
+            card_width = max(310, min(self._panel_w + 20, text_width + 36))
+        else:
+            card_width = 350 if self._mode == "settings" else self._panel_w
+        self.card.setFixedWidth(card_width)
+
+    @staticmethod
+    def _invalidate_layout(layout):
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            nested = item.layout() or (item.widget().layout() if item.widget() else None)
+            if nested:
+                PromptBox._invalidate_layout(nested)
+            if item.widget():
+                item.widget().updateGeometry()
+        layout.invalidate()
 
     def _wrap_labels(self):
         """A word-wrapped QLabel inside a fixed-width window reports a one-line height until it is
         laid out, so adjustSize() clipped long text. Give each label the height its text really
         needs at the card's inner width."""
-        inner = self._panel_w - 2 * CARD_PAD - 2  # minus the card border
+        inner = self.card.width() - 2 * CARD_PAD - 2
         for lbl in self._wrapped:
             lbl.ensurePolished()  # use the stylesheet's font, not the default
-            lbl.setFixedHeight(lbl.heightForWidth(inner) if lbl.text() else 0)
+            # heightForWidth respects a previous fixed height. Release it before
+            # measuring new text, otherwise a shorter step can never shrink.
+            lbl.setMinimumHeight(0)
+            lbl.setMaximumHeight(16777215)
+            visible = lbl.isVisibleTo(self.card)
+            measured = lbl.fontMetrics().boundingRect(
+                QRect(0, 0, inner, 100000), Qt.TextWordWrap, lbl.text()
+            ).height()
+            lbl.setFixedHeight(measured + 2 if visible and lbl.text() else 0)
 
     @Slot()
     def dock(self):
         """Bottom-right of the screen's work area (= above the taskbar)."""
+        if self.layout() is None:
+            return
+        self._sync_surfaces()
         self._wrap_labels()
         # A page may have just been hidden. Recompute the height from the
         # current layout before positioning the window against the taskbar.
         layout = self.layout()
-        height = LOGO
-        for panel in (self.card, self.menu):
+        height, width = LOGO, LOGO
+        for panel in (self.card, self.course_controls, self.menu):
             if not panel.isHidden():
-                panel.layout().invalidate()
-                height += panel.layout().totalSizeHint().height() + layout.spacing()
+                panel.setMinimumHeight(0)
+                panel.setMaximumHeight(16777215)
+                self._invalidate_layout(panel.layout())
+                panel.layout().activate()
+                hint = panel.layout().totalSizeHint()
+                measured_height = (panel.layout().totalHeightForWidth(panel.width())
+                                   if panel.layout().hasHeightForWidth() else hint.height())
+                panel_height = measured_height if measured_height >= 0 else hint.height()
+                panel.setFixedHeight(panel_height)
+                height += panel_height + layout.spacing()
+                width = max(width, panel.width() if panel is not self.course_controls else hint.width())
+        if not self.course_controls.isHidden():
+            self.course_controls.setFixedWidth(self.course_controls.layout().totalSizeHint().width())
+        if not self.menu.isHidden():
+            width = max(width, MENU_W)
+        self.setFixedWidth(width)
         self.setFixedHeight(height)
         layout.invalidate()
         layout.activate()

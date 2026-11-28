@@ -1,6 +1,11 @@
 __pycache__/
+.venv/
+.ruff_cache/
+.env
+.env.*
 *.pyc
 data/progress.json
+data/speech/
 tools/menu_tree.crawled.txt
 tools/properties.crawled.json
 tools/illustrator-shortcuts.crawled.txt

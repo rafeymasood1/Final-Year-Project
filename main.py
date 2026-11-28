@@ -16,6 +16,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from dydact.course.hero import LessonHero
 from dydact.course.runner import CourseRunner
 from dydact.guide.guide import Guide
 from dydact.overlay.overlay import ACCENT, OverlayWindow, exclude_from_capture
@@ -67,7 +68,10 @@ def main():
     box = PromptBox(screen, suggestions=graph.targets())
     box.quit_requested.connect(app.quit)
     guide = Guide(overlay, box, cap, graph)
-    course = CourseRunner(box, guide, graph)  # noqa: F841 (keep a reference)
+    hero = LessonHero(screen)
+    course = CourseRunner(box, guide, graph, presentation=hero)
+    app.aboutToQuit.connect(hero.close)
+    app.aboutToQuit.connect(course.speech.close)
     app.aboutToQuit.connect(guide.clicks.stop)
     box.show()
 

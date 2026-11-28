@@ -1,32 +1,96 @@
 {
   "app": "illustrator",
   "id": "meet-the-toolbox",
-  "title": "Meet the toolbox",
-  "goal": "Find three core tools and draw your first line.",
+  "title": "Take a tour of the app",
+  "goal": "Find your way around, draw a shape, and make it yours.",
   "steps": [
     {
       "type": "info",
-      "say": "Welcome! In about two minutes you will find three tools in Illustrator's toolbox. Dydact highlights each one on your screen. Click the highlight to continue."
+      "presentation": "kinetic",
+      "phrases": [
+        "A logo,",
+        "a poster,",
+        "a graphic for your website:",
+        "Illustrator helps you bring ideas to life.",
+        "Let's start with one shape."
+      ],
+      "say": "A logo, a poster, a graphic for your website: Illustrator helps you bring ideas to life. Let's start with one shape."
+    },
+    {
+      "type": "try",
+      "say": "In Illustrator, choose File > New. Pick a preset and click Create. We'll use this new document for practice."
+    },
+    {
+      "type": "info",
+      "say": "The artboard is your design's page. Tools create and edit artwork; panels let you adjust it. Follow the highlights to explore."
+    },
+    {
+      "type": "do",
+      "target": "rectangle",
+      "say": "Posters and logos often start with simple shapes. Click the highlighted Rectangle tool to make your first one."
+    },
+    {
+      "type": "try",
+      "say": "Drag across the artboard to draw a rectangle. Give it some room: we'll move it and change its color."
     },
     {
       "type": "do",
       "target": "selection",
-      "say": "The Selection tool picks and moves whole objects. Click the highlighted tool."
-    },
-    {
-      "type": "do",
-      "target": "pen",
-      "say": "The Pen tool draws precise paths from anchor points. Click the highlighted tool."
+      "say": "Want to move something? First select it. Click the highlighted Selection tool."
     },
     {
       "type": "try",
-      "say": "Now try it: click two different spots on the canvas to draw a straight line. Press 'I did it' when you are done."
+      "say": "Click your rectangle's edge, then drag it a little. The selection outline shows which object you're changing."
+    },
+    {
+      "type": "try",
+      "say": "Press Ctrl+Z to undo the move. Experimenting is easier when you know how to step back."
     },
     {
       "type": "do",
       "target": "zoom",
-      "say": "Picking another tool ends the line. The Zoom tool magnifies the view: click the highlighted tool, then click the canvas."
+      "say": "Small details need a closer look. Click the highlighted Zoom tool."
+    },
+    {
+      "type": "try",
+      "say": "Click near your rectangle to zoom in. Hold Alt and click to zoom out. You're changing the view, not the artwork's size."
+    },
+    {
+      "type": "do",
+      "target": "hand",
+      "say": "Need to see another part of your design? Click the highlighted Hand tool."
+    },
+    {
+      "type": "try",
+      "say": "Drag to move your view, like sliding paper across a desk. Then press Ctrl+0 to fit the artboard in the window."
+    },
+    {
+      "type": "do",
+      "target": "selection",
+      "say": "Let's give your shape some personality. Switch back to the Selection tool."
+    },
+    {
+      "type": "try",
+      "say": "Click your rectangle's edge to select it. Keep it selected for the next step."
+    },
+    {
+      "type": "do",
+      "target": "properties",
+      "say": "Properties shows controls for whatever you've selected. Click the highlighted Properties tab to explore your rectangle's settings."
+    },
+    {
+      "type": "do",
+      "target": "fill",
+      "say": "Fill is the color inside a shape. Click the highlighted Fill control."
+    },
+    {
+      "type": "try",
+      "say": "Choose a color from the swatches, then press Escape to close the color picker. Your first edit is complete!"
+    },
+    {
+      "type": "try",
+      "say": "Your turn without highlights: draw another rectangle, move it, and give it a different fill color. Which color catches your eye first?"
     }
   ],
-  "summary": "You found the Selection, Pen and Zoom tools and drew a line. Tip: you can type any tool's name in Query mode and Dydact will show you where it is."
+  "summary": "You created shapes, moved them, changed their colors, and explored your view. Next time you're stuck finding a tool, ask in Query mode."
 }

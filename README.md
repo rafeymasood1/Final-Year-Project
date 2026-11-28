@@ -10,6 +10,24 @@ python main.py
 ```
 Windows only (UI Automation, SetWindowPos, display affinity).
 
+Course mode reads each lesson step and its summary aloud using the neural voice selected
+by `VOICE` in `dydact/course/speech.py`, through `edge-tts`. The first reading needs internet and sends the lesson text to
+Microsoft's speech service; generated MP3s are cached in `data/speech/` for later playback.
+Temporary synthesis failures are retried with the same voice. The next prompt is prepared
+ahead of time. If narration remains unavailable, use Replay to retry or continue with text;
+Dydact never substitutes a different voice.
+Use **Replay** to hear the current prompt again or **Mute** to turn narration off.
+Introductory steps advance after narration, without a Next button. When muted or voice
+is unavailable, Next remains available for reading at your own pace. Practice steps keep
+"I did it"; tool steps advance when clicked. Next/Back interrupt the old prompt;
+automatic tool-step progression waits for narration.
+
+```powershell
+python tools/preview_narration.py                 # hear the opening
+python tools/preview_narration.py --prepare-all   # cache the whole first lesson
+python -m unittest discover -s tests
+```
+
 ## Map: where does what live?
 | Folder / file | What it is | Add here when you want to... |
 |---|---|---|

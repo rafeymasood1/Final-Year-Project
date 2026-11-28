@@ -132,3 +132,7 @@ class ScreenCapture:
         frame = self.grab()
         frame[~visible] = 0
         return frame, visible
+
+    def app_visible(self, processes) -> bool:
+        """Check the configured app on this monitor without taking a screenshot."""
+        return bool(_visible_illustrator(self.monitor, processes).any())

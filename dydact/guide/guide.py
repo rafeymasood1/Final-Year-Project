@@ -141,6 +141,33 @@ class Guide(QObject):
         box.submitted.connect(self.search)
         box.esc_pressed.connect(self.clear)
         box.settings_changed.connect(self.apply_settings)
+        box.mode_changed.connect(self._check_query_app)
+
+    def _check_query_app(self, mode):
+        if mode == "query":
+            self.ensure_app_available()
+
+    def ensure_app_available(self):
+        """Gate guidance using the active app's layout profile."""
+        profile = self.layout_detector.profile
+        name = profile.get("display_name", self.graph.app.replace("_", " ").title())
+        processes = profile.get("processes", [])
+        if not processes:
+            message = f"Application detection is not configured for {name}."
+        else:
+            try:
+                if self.cap.app_visible(processes):
+                    return True
+                message = (
+                    f"Open {name}, or restore its window on this monitor, "
+                    "then try again."
+                )
+            except OSError:
+                log.debug("Application availability check failed", exc_info=True)
+                message = f"Could not check whether {name} is open. Please try again."
+        self.clear()
+        self.box.set_status(message, "error")
+        return False
 
     # ---- state ---------------------------------------------------------------
     def _reset(self):
@@ -210,6 +237,8 @@ class Guide(QObject):
                 flush=True,
             )
         if not self._busy:  # don't overwrite a search that was queued while loading
+            if self.box.mode in ("query", "course") and not self.ensure_app_available():
+                return
             tail = (
                 f" ({len(missing)} icons have no refs yet - see console)"
                 if missing
@@ -230,6 +259,8 @@ class Guide(QObject):
 
     # ---- input -------------------------------------------------------------
     def search(self, text: str):
+        if not self.ensure_app_available():
+            return
         if self._busy:
             self._pending = text  # don't drop it: run it when the work is done
             self.box.set_status("Still working - your input is queued.")
@@ -285,6 +316,8 @@ class Guide(QObject):
 
     # ---- walking the steps -------------------------------------------------
     def _go(self, i: int):
+        if not self.ensure_app_available():
+            return
         if self.target is None:
             return
         if i < 0:
