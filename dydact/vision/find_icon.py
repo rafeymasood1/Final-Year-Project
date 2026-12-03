@@ -21,20 +21,24 @@ From your own code (e.g. to display the box):
         cv2.rectangle(img, (x, y), (x + w, y + h), (0, 255, 0), 2)
 
 Search order for a single result:
-  1. Recheck the last confirmed location and verify against look-alikes.
-  2. Search the supplied region at the last successful scale, then default/coarse/fine scales.
-  3. Stop at the first stage with a verified candidate above the requested threshold.
-  4. Optionally try extended scales if the normal search fails.
+  1. Reuse verified hits/misses only when their pixels, masks and scope are unchanged.
+  2. Recheck the last location, then a wider neighborhood, then the supplied regions.
+  3. Propose large-region hits at half resolution; score and verify at full resolution.
+  4. Fall back to exact searches and wider scales when the fast path cannot verify a hit.
 prepare_frame() reuses the detected theme, refreshing once per second or on frame resize.
 The caller supplies toolbar/flyout regions; all returned coordinates are relative to its input.
 """
 
 import argparse
+from collections import OrderedDict
+from concurrent.futures import CancelledError
 import difflib
+import hashlib
 import json
 import re
 import sys
 import time
+from threading import RLock
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from itertools import islice
@@ -83,6 +87,10 @@ PAD = 6  # px of slack when trying other icons' refs on a candidate spot
 MARGIN = 0.02  # another icon must beat a candidate by this much to reject it
 SCREEN = (1500, 850)  # max window size for the preview
 ROI_PAD = 14  # px around an icon's last position that is searched first
+COARSE_MIN_PIXELS = 160_000
+COARSE_PEAKS = 12
+RESULT_CACHE_SIZE = 64
+MATCH_WORKERS = 4  # The Guide also matches BFS siblings concurrently; bound nested fan-out.
 PROBES = (
     "Select",
     "AnchorRegionSelect",
@@ -290,6 +298,50 @@ def peaks(
     return out
 
 
+def coarse_peaks(gray, small, icon, stem, scale, template, visible, *, ignore_flyout_corner=False, flyout=False):
+    """Propose at half resolution, score only small full-resolution neighborhoods.
+
+    Proposals are an optimization, never evidence by themselves. The caller
+    falls back to the exhaustive matcher if no proposal passes full verification.
+    """
+    h, w = template.shape
+    if min(h, w) < 12 or h > gray.shape[0] or w > gray.shape[1]:
+        return peaks(gray, icon, stem, scale, template, visible, True, ignore_flyout_corner, flyout)
+    sx, sy = small.shape[1] / gray.shape[1], small.shape[0] / gray.shape[0]
+    thumb = cv2.resize(template, (max(6, round(w * sx)), max(6, round(h * sy))), interpolation=cv2.INTER_AREA)
+    if thumb.shape[0] > small.shape[0] or thumb.shape[1] > small.shape[1]:
+        return []
+    scores = cv2.matchTemplate(small, thumb, cv2.TM_CCOEFF_NORMED)
+    np.nan_to_num(scores, copy=False, nan=-1.0, posinf=-1.0, neginf=-1.0)
+    if visible is not None:
+        mask = cv2.resize(visible.astype(np.uint8), (small.shape[1], small.shape[0]), interpolation=cv2.INTER_NEAREST)
+        th, tw = thumb.shape
+        rows, cols = scores.shape
+        scores[~mask[th // 2:th // 2 + rows, tw // 2:tw // 2 + cols].astype(bool)] = -1
+    candidates = []
+    for _ in range(COARSE_PEAKS):
+        _, score, _, (x, y) = cv2.minMaxLoc(scores)
+        if score < .35:
+            break
+        px, py = round(x / sx), round(y / sy)
+        left, top = max(0, px - 4), max(0, py - 4)
+        right, bottom = min(gray.shape[1], px + w + 5), min(gray.shape[0], py + h + 5)
+        crop = gray[top:bottom, left:right]
+        mask = visible[top:bottom, left:right] if visible is not None else None
+        for match in peaks(crop, icon, stem, scale, template, mask, True, ignore_flyout_corner, flyout)[:1]:
+            match.box[0] += left
+            match.box[1] += top
+            candidates.append(match)
+        th, tw = thumb.shape
+        scores[max(0, y-th//2):y+th//2+1, max(0, x-tw//2):x+tw//2+1] = -1
+    return nms(candidates)[:PEAKS]
+
+
+def check_cancelled(cancelled):
+    if cancelled is not None and cancelled():
+        raise CancelledError("Icon search was superseded")
+
+
 def rival_wins(
     gray,
     m,
@@ -331,17 +383,23 @@ class IconFinder:
             None  # Optional full-frame [x,y,w,h] crops supplied by layout detector
         )
         self.refs = {}  # icon -> [(stem, gray)]
+        self._ref_pixel_scales = {}
         root = Path(refs_dir)
         graph = UIGraph.load()
+        self.anchored = graph.anchored_controls
         self.flyout_tools = {
             icon for group in graph.groups.values() if len(group) > 1 for icon in group
         }
         for icon in graph.icon_names():
+            metadata = root / icon / 'reference.json'
+            settings = json.loads(metadata.read_text(encoding='utf-8')) if metadata.is_file() else {}
+            native = settings.get('format') == 'native'
             for theme, state, path in themed_pngs(root / icon):
+                self._ref_pixel_scales[(icon, f'{theme}_{state}')] = settings.get('pixel_scales', {}).get(f'{theme}_{state}', 1.0)
                 image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
                 if image is None:
                     continue
-                if image.shape[0] != image.shape[1]:
+                if native or image.shape[0] != image.shape[1]:
                     # Rectangular refs are native screenshot crops: preserve their pixels.
                     glyph = image
                 else:
@@ -362,10 +420,10 @@ class IconFinder:
                 f"no reference images in {root}/<icon>/<theme>/<state>.png"
             )
         self.alias = {}
-        for icon in self.refs:
+        for icon in (*self.refs, *self.anchored):
             self.alias.setdefault(norm(icon), icon)
         self._scaled = {}  # (icon, ref index, scale) -> resized template
-        self._pool = ThreadPoolExecutor()
+        self._pool = ThreadPoolExecutor(max_workers=MATCH_WORKERS, thread_name_prefix="icon-match")
         self.theme = None
         self._theme_checked = 0.0
         self._frame_shape = None
@@ -374,13 +432,50 @@ class IconFinder:
         self._scale_warm_attempted = False
         self.last = {}  # icon -> last box
         self.last_scale = {}  # icon -> scale of that match
+        self.optimized = True
+        self._results = OrderedDict()
+        self._cache_lock = RLock()
+        self._max_ref_size = max(
+            max(ref.shape) / self._ref_pixel_scales.get((icon, cond_of(stem, icon)), 1.0)
+            for icon, refs in self.refs.items() for stem, ref in refs
+        )
+        self._calibration_revision = 0
+
+    def clear_result_cache(self):
+        with self._cache_lock:
+            self._results.clear()
+
+    def _result_key(self, gray, icon, visible, options, *, local=False):
+        """Hash only pixels that search/refinement can consult, including a halo.
+
+        Include exact masks and geometry, so a covered or moved panel never
+        reuses a hit. Snapshot bytes are not retained per icon.
+        """
+        flyout = options[2]
+        regions = self.search_regions if not flyout and self.search_regions is not None else [(0, 0, gray.shape[1], gray.shape[0])]
+        hashed_regions = [self.last[icon]] if local else regions
+        halo = int(np.ceil(self._max_ref_size * max(2.1, self.scale_hint + .1, self.last_scale.get(icon, 1) + .1))) + PAD + ROI_PAD
+        digest = hashlib.blake2b(digest_size=16)
+        for x, y, w, h in hashed_regions:
+            left, top = max(0, x-halo), max(0, y-halo)
+            right, bottom = min(gray.shape[1], x+w+halo), min(gray.shape[0], y+h+halo)
+            digest.update(np.ascontiguousarray(gray[top:bottom, left:right]))
+            if visible is not None:
+                digest.update(np.ascontiguousarray(visible[top:bottom, left:right]))
+        return (icon, local, gray.shape, tuple(map(tuple, regions)), self.theme, self.scale_hint,
+                self.scale_confirmed, self.last_scale.get(icon), tuple(self.last.get(icon, ())),
+                visible is not None, options, digest.digest())
+
+    @staticmethod
+    def _copy_matches(matches):
+        return [Match(m.icon, m.score, list(m.box), m.scale, m.ref) for m in matches]
 
     def names(self):
         return sorted(self.refs)
 
     def resolve(self, name):
         """Icon name as typed -> folder name in refs/ (raises ValueError with suggestions)."""
-        if name in self.refs:
+        if name in self.refs or name in self.anchored:
             return name
         if norm(name) in self.alias:
             return self.alias[norm(name)]
@@ -397,6 +492,8 @@ class IconFinder:
         now = time.monotonic()
         changed_size = self._frame_shape != gray.shape
         if changed_size:
+            self._calibration_revision += 1
+            self.clear_result_cache()
             self.last.clear()
             self.last_scale.clear()
             self.scale_hint = 1.0
@@ -412,6 +509,8 @@ class IconFinder:
         self._theme_checked = now
         theme = detect_theme(gray, visible)
         if theme is not None and theme != self.theme:
+            self._calibration_revision += 1
+            self.clear_result_cache()
             self.theme = theme
             self.scale_hint = 1.0
             self.scale_confirmed = False
@@ -445,16 +544,24 @@ class IconFinder:
     def _themed(self, icon, i):
         return cond_of(self.refs[icon][i][0], icon) in _THEMED_CONDITIONS
 
-    def _near_last(self, gray, icon, visible=None, thr=THR):
+    def _near_last(self, gray, icon, visible=None, thr=THR, pad=ROI_PAD):
         """Recheck a small window around the previous hit; callers fall back if it moved."""
         box = self.last.get(icon)
         if not box:
             return None
         x, y, w, h = box
-        x0, y0 = max(0, x - ROI_PAD), max(0, y - ROI_PAD)
-        region = np.s_[y0 : y + h + ROI_PAD, x0 : x + w + ROI_PAD]
+        x0, y0 = max(0, x - pad), max(0, y - pad)
+        region = np.s_[y0 : y + h + pad, x0 : x + w + pad]
         crop = gray[region]
         local_visible = visible[region] if visible is not None else None
+        if self.search_regions is not None:
+            allowed = np.zeros(crop.shape, dtype=bool)
+            for rx, ry, rw, rh in self.search_regions:
+                left, top = max(0, rx-x0), max(0, ry-y0)
+                right, bottom = min(crop.shape[1], rx+rw-x0), min(crop.shape[0], ry+rh-y0)
+                if right > left and bottom > top:
+                    allowed[top:bottom, left:right] = True
+            local_visible = allowed if local_visible is None else local_visible & allowed
         s = self.last_scale.get(icon, 1.0)
         best = None
         for i in self._idx(icon):
@@ -478,6 +585,47 @@ class IconFinder:
         return None
 
     # ---- search -------------------------------------------------------------------
+    def _find_anchored(self, gray, icon, *, visible, thr, cancelled):
+        """Locate changing swatches from two independently matched toolbar controls.
+
+        Never infer a box from a single icon, a screen edge, or remembered pixels.
+        The authored geometry describes the verified two-column toolbar at @2x.
+        Other layouts fail closed instead of highlighting an arbitrary color tile.
+        """
+        spec = self.anchored[icon]
+        anchors = []
+        for name in spec['anchors']:
+            anchors.append(self.find_all(gray, name, topk=5, visible=visible, thr=thr,
+                                         extended_scales=True, full_sweep=True, cancelled=cancelled))
+        result = []
+        for first in anchors[0]:
+            for second in anchors[1]:
+                check_cancelled(cancelled)
+                ax, ay, aw, ah = first.box
+                bx, by, bw, bh = second.box
+                dx, dy = spec['anchor_delta']
+                sx = (bx + bw/2 - ax - aw/2) / dx
+                sy = (by + bh/2 - ay - ah/2) / dy
+                scale = (sx + sy) / 2
+                if scale <= 0 or abs(sx-sy) > scale*.12:
+                    continue
+                if any(abs(hit.scale-scale) > scale*.18 for hit in (first, second)):
+                    continue
+                ox, oy, width, height = spec['bounds']
+                x, y = round(ax+aw/2+ox*scale), round(ay+ah/2+oy*scale)
+                w, h = round(width*scale), round(height*scale)
+                if x < 0 or y < 0 or x+w > gray.shape[1] or y+h > gray.shape[0]:
+                    continue
+                if visible is not None and not visible[y:y+h, x:x+w].all():
+                    continue
+                if self.search_regions is not None and not any(
+                    rx <= x+w/2 < rx+rw and ry <= y+h/2 < ry+rh
+                    for rx, ry, rw, rh in self.search_regions
+                ):
+                    continue
+                result.append(Match(icon, min(first.score, second.score), [x,y,w,h], scale, 'anchored'))
+        return nms(result)
+
     def find(
         self,
         image,
@@ -489,6 +637,7 @@ class IconFinder:
         flyout=False,
         extended_scales=False,
         full_sweep=False,
+        cancelled=None,
     ):
         """Best box for one icon, or None if it is not on screen."""
         found = self.find_all(
@@ -501,6 +650,7 @@ class IconFinder:
             flyout=flyout,
             extended_scales=extended_scales,
             full_sweep=full_sweep,
+            cancelled=cancelled,
         )
         return found[0] if found else None
 
@@ -516,20 +666,46 @@ class IconFinder:
         flyout=False,
         extended_scales=False,
         full_sweep=False,
+        cancelled=None,
     ):
         """Up to topk distinct boxes, best first (an icon can be on screen twice,
         e.g. in the toolbar and in the All Tools panel)."""
         icon = self.resolve(name)
         gray = to_gray(image)
+        check_cancelled(cancelled)
+        if icon in self.anchored:
+            return self._find_anchored(gray, icon, visible=visible, thr=thr,
+                                       cancelled=cancelled)[:topk]
+        options = (thr, verify, flyout, extended_scales, full_sweep)
+        cacheable = self.optimized and topk == 1
+        calibration_revision = self._calibration_revision
+        if cacheable:
+            key = self._result_key(gray, icon, visible, options, local=bool(not flyout and icon in self.last))
+            with self._cache_lock:
+                if key in self._results:
+                    check_cancelled(cancelled)
+                    self._results.move_to_end(key)
+                    return self._copy_matches(self._results[key])
+            if not flyout and icon in self.last:
+                key = self._result_key(gray, icon, visible, options)
+                with self._cache_lock:
+                    if key in self._results:
+                        check_cancelled(cancelled)
+                        self._results.move_to_end(key)
+                        return self._copy_matches(self._results[key])
         out = []
         m = (
             self._near_last(gray, icon, visible, thr)
             if topk == 1 and not flyout
             else None
         )
-        if m and m.score >= thr and not (verify and self._lookalike(gray, m)):
+        if m and m.score >= thr and not (verify and self._lookalike(gray, m, cancelled=cancelled)):
             out = [m]
         else:
+            if self.optimized and topk == 1 and not flyout and icon in self.last:
+                m = self._near_last(gray, icon, visible, thr, pad=round(max(self.last[icon][2:]) * 2))
+                if m and not (verify and self._lookalike(gray, m, cancelled=cancelled)):
+                    out = [m]
             if topk == 1:
                 # Verify each stage before spending time on the next scale sweep.
                 preferred = (
@@ -539,6 +715,7 @@ class IconFinder:
                 )
                 tried = set()
                 candidates = []
+                deferred = []
                 sweep = (
                     not self.scale_confirmed or extended_scales or full_sweep or flyout
                 )
@@ -550,13 +727,34 @@ class IconFinder:
                 if sweep:
                     stages += (COARSE,)
                 for scales in stages:
-                    scales = [s for s in scales if s not in tried]
-                    tried.update(scales)
-                    stage = self._match(gray, icon, scales, visible, flyout=flyout)
-                    candidates.extend(stage)
-                    out = self._verified(gray, stage, thr, topk, verify, flyout=flyout)
                     if out:
                         break
+                    check_cancelled(cancelled)
+                    scales = [s for s in scales if s not in tried]
+                    if not scales:
+                        continue
+                    use_coarse = (self.optimized and (not tried or not self.scale_confirmed) and (self.search_regions is None
+                                  or any(w*h >= COARSE_MIN_PIXELS for _, _, w, h in self.search_regions)))
+                    tried.update(scales)
+                    stage = self._match(gray, icon, scales, visible, flyout=flyout, coarse=use_coarse, cancelled=cancelled)
+                    out = self._verified(gray, stage, thr, topk, verify, flyout=flyout, cancelled=cancelled)
+                    if not out and use_coarse:
+                        if self.scale_confirmed:
+                            stage = self._match(gray, icon, scales, visible, flyout=flyout, cancelled=cancelled)
+                            out = self._verified(gray, stage, thr, topk, verify, flyout=flyout, cancelled=cancelled)
+                        else:
+                            # First learn scale from the requested target rather
+                            # than sweeping unrelated probe icons beforehand.
+                            deferred.extend(scales)
+                    candidates.extend(stage)
+                    if out:
+                        break
+                if not out and deferred:
+                    # Exact fallback retains thin/crowded icons that disappear
+                    # in downsampling, and remains the authority for a miss.
+                    stage = self._match(gray, icon, deferred, visible, flyout=flyout, cancelled=cancelled)
+                    candidates.extend(stage)
+                    out = self._verified(gray, stage, thr, topk, verify, flyout=flyout, cancelled=cancelled)
                 if sweep and not out and candidates:
                     scale = max(candidates, key=lambda m: m.score).scale
                     fine = [
@@ -566,87 +764,107 @@ class IconFinder:
                     ]
                     out = self._verified(
                         gray,
-                        self._match(gray, icon, fine, visible, flyout=flyout),
+                        self._match(gray, icon, fine, visible, flyout=flyout, cancelled=cancelled),
                         thr,
                         topk,
                         verify,
                         flyout=flyout,
+                        cancelled=cancelled,
                     )
             else:
-                candidates = self.candidates(gray, icon, visible=visible, flyout=flyout)
-                out = self._verified(gray, candidates, thr, topk, verify, flyout=flyout)
+                candidates = self.candidates(gray, icon, visible=visible, flyout=flyout, cancelled=cancelled)
+                out = self._verified(gray, candidates, thr, topk, verify, flyout=flyout, cancelled=cancelled)
             if not out and extended_scales:
                 candidates = self._match(
-                    gray, icon, EXTENDED_SCALES, visible, flyout=flyout
+                    gray, icon, EXTENDED_SCALES, visible, flyout=flyout, cancelled=cancelled
                 )
                 if candidates:
                     scale = candidates[0].scale
                     nearby = [round(scale + delta, 2) for delta in NEAR if delta]
                     candidates = nms(
                         candidates
-                        + self._match(gray, icon, nearby, visible, flyout=flyout)
+                        + self._match(gray, icon, nearby, visible, flyout=flyout, cancelled=cancelled)
                     )
                 out = self._verified(
-                    gray, candidates, max(thr, THR), topk, verify, flyout=flyout
+                    gray, candidates, max(thr, THR), topk, verify, flyout=flyout, cancelled=cancelled
                 )
+        check_cancelled(cancelled)
         if out and not flyout:
             b = out[0]
-            self.last[icon], self.last_scale[icon] = b.box, b.scale
+            self.last[icon], self.last_scale[icon] = list(b.box), b.scale
+            if self.scale_hint != b.scale or (b.score >= SURE and not self.scale_confirmed):
+                self._calibration_revision += 1
             self.scale_hint = b.scale
             if b.score >= SURE:
                 self.scale_confirmed = True
+        check_cancelled(cancelled)
+        if cacheable:
+            key = self._result_key(gray, icon, visible, options, local=bool(out and not flyout))
+            with self._cache_lock:
+                # A BFS sibling can calibrate scale while this icon is searched.
+                # Never publish an old-scale miss under the newly learned scale.
+                if out or calibration_revision == self._calibration_revision:
+                    self._results[key] = self._copy_matches(out)
+                    self._results.move_to_end(key)
+                    while len(self._results) > RESULT_CACHE_SIZE:
+                        self._results.popitem(last=False)
         return out
 
-    def _verified(self, gray, candidates, threshold, limit, verify, *, flyout=False):
+    def _verified(self, gray, candidates, threshold, limit, verify, *, flyout=False, cancelled=None):
         hits = []
         for match in candidates:
+            check_cancelled(cancelled)
             if match.score < threshold:
                 break
-            if not verify or not self._lookalike(gray, match, flyout=flyout):
+            if not verify or not self._lookalike(gray, match, flyout=flyout, cancelled=cancelled):
                 hits.append(match)
                 if len(hits) == limit:
                     break
         return hits
 
-    def candidates(self, gray, icon, *, visible=None, flyout=False):
+    def candidates(self, gray, icon, *, visible=None, flyout=False, cancelled=None):
         """Every candidate box for one icon, best first, before any threshold or look-alike check."""
-        cands = self._match(gray, icon, [1.0], visible, flyout=flyout)
+        if icon in self.anchored:
+            return self._find_anchored(gray, icon, visible=visible, thr=THR, cancelled=cancelled)
+        cands = self._match(gray, icon, [1.0], visible, flyout=flyout, cancelled=cancelled)
         if cands and cands[0].score >= SURE:
             return cands
         if (
             self.scale_hint != 1.0
         ):  # try the scale that worked last time before sweeping
             scales = [round(self.scale_hint + d, 2) for d in NEAR]
-            cands = nms(cands + self._match(gray, icon, scales, visible, flyout=flyout))
+            cands = nms(cands + self._match(gray, icon, scales, visible, flyout=flyout, cancelled=cancelled))
             if cands and cands[0].score >= THR:
                 return cands
-        cands += self._match(gray, icon, COARSE, visible, flyout=flyout)
+        cands += self._match(gray, icon, COARSE, visible, flyout=flyout, cancelled=cancelled)
         if cands:
             s0 = max(cands, key=lambda m: m.score).scale
             scales = [round(s0 + d, 2) for d in NEAR if d]
-            cands = nms(cands + self._match(gray, icon, scales, visible, flyout=flyout))
+            cands = nms(cands + self._match(gray, icon, scales, visible, flyout=flyout, cancelled=cancelled))
         return cands
 
     def _template(self, icon, i, scale):
         key = (icon, i, scale)
         if key not in self._scaled:
             g = self.refs[icon][i][1]
-            interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+            factor = scale / self._ref_pixel_scales.get((icon, cond_of(self.refs[icon][i][0], icon)), 1.0)
+            interp = cv2.INTER_AREA if factor < 1 else cv2.INTER_LINEAR
             self._scaled[key] = (
                 g
-                if scale == 1.0
-                else cv2.resize(g, None, fx=scale, fy=scale, interpolation=interp)
+                if factor == 1.0
+                else cv2.resize(g, None, fx=factor, fy=factor, interpolation=interp)
             )
         return self._scaled[key]
 
-    def _match(self, gray, icon, scales, visible=None, *, flyout=False):
+    def _match(self, gray, icon, scales, visible=None, *, flyout=False, coarse=False, cancelled=None):
         """Candidate boxes over the refs of one icon at the given scales, best first."""
+        check_cancelled(cancelled)
         jobs = [
             (self.refs[icon][i][0], s, self._template(icon, i, s))
             for i in self._idx(icon)
             for s in scales
         ]
-        # matchTemplate releases the GIL, so threads run the scales in parallel (~2.5x faster)
+        # OpenCV releases the GIL; the bounded pool runs reference/scale jobs in parallel.
         ignore_flyout_corner = not flyout and icon in self.flyout_tools
         regions = (
             self.search_regions
@@ -657,7 +875,9 @@ class IconFinder:
         # Both reference states usually have the same dimensions. Their crops
         # and center masks are identical, so prepare these once per size.
         crops = {}
+        shared_crops = {}
         for _, _, template in jobs:
+            check_cancelled(cancelled)
             th, tw = template.shape
             if template.shape in crops:
                 continue
@@ -666,29 +886,35 @@ class IconFinder:
                 left, top = max(0, x - tw), max(0, y - th)
                 right = min(gray.shape[1], x + w + tw)
                 bottom = min(gray.shape[0], y + h + th)
-                crop = gray[top:bottom, left:right]
-                mask = np.zeros(crop.shape, dtype=bool)
-                mask[y - top : y + h - top, x - left : x + w - left] = True
-                if visible is not None:
-                    mask &= visible[top:bottom, left:right]
-                prepared.append((x, y, w, h, left, top, crop, mask))
+                key = (x, y, w, h, left, top, right, bottom)
+                if key not in shared_crops:
+                    crop = gray[top:bottom, left:right]
+                    mask = np.zeros(crop.shape, dtype=bool)
+                    mask[y - top : y + h - top, x - left : x + w - left] = True
+                    if visible is not None:
+                        mask &= visible[top:bottom, left:right]
+                    small = cv2.resize(crop, (max(1, crop.shape[1]//2), max(1, crop.shape[0]//2)), interpolation=cv2.INTER_AREA) if coarse and crop.size >= COARSE_MIN_PIXELS else None
+                    shared_crops[key] = (crop, mask, small)
+                crop, mask, small = shared_crops[key]
+                prepared.append((x, y, w, h, left, top, crop, mask, small))
             crops[template.shape] = prepared
 
         def search(job):
+            check_cancelled(cancelled)
             stem, scale, template = job
             hits = []
-            for x, y, w, h, left, top, crop, mask in crops[template.shape]:
-                for m in peaks(
-                    crop,
-                    icon,
-                    stem,
-                    scale,
-                    template,
-                    mask,
-                    themed=True,
-                    ignore_flyout_corner=ignore_flyout_corner,
-                    flyout=flyout,
-                ):
+            for x, y, w, h, left, top, crop, mask, small in crops[template.shape]:
+                check_cancelled(cancelled)
+                if small is not None:
+                    found = coarse_peaks(crop, small, icon, stem, scale, template, mask,
+                                         ignore_flyout_corner=ignore_flyout_corner, flyout=flyout)
+                else:
+                    found = peaks(
+                        crop, icon, stem, scale, template, mask,
+                        themed=True, ignore_flyout_corner=ignore_flyout_corner,
+                        flyout=flyout,
+                    )
+                for m in found:
                     m.box[0] += left
                     m.box[1] += top
                     cx, cy = m.center
@@ -698,7 +924,7 @@ class IconFinder:
 
         return nms([m for found in self._pool.map(search, jobs) for m in found])
 
-    def _lookalike(self, gray, m, *, flyout=False):
+    def _lookalike(self, gray, m, *, flyout=False, cancelled=None):
         """Check rival shapes at the same spot, including at a different size from the candidate."""
         themed = cond_of(m.ref, m.icon) in _THEMED_CONDITIONS
         selection = themed and m.icon in _SELECTION_TOOLS
@@ -733,6 +959,7 @@ class IconFinder:
             # Executor.map eagerly submits its input. Bound each batch so an
             # early rejection does not leave thousands of comparisons queued.
             while batch := list(islice(jobs, 32)):
+                check_cancelled(cancelled)
                 if any(self._pool.map(lambda j: rival_wins(gray, m, *j), batch)):
                     return True
         return False
@@ -749,7 +976,7 @@ def draw(img, results, truth=None):
         cv2.rectangle(vis, (x, y), (x + w, y + h), (0, 255, 0), 2)
         cv2.putText(
             vis,
-            f"{m.icon} {m.score:.2f}",
+            m.icon.replace("_", " "),
             (x, max(12, y - 5)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.45,

@@ -110,9 +110,11 @@ class UIGraph:
     def __init__(self, data: dict):
         self.app = data.get("app", "")
         self.search = data.get("search", {})
+        self.anchored_controls = data.get("anchored_controls", {})
         self.nodes: dict[str, Node] = {}
         self.panel_menus: dict[str, str] = {}
         self.control_scopes: dict[str, dict[str, str]] = {}
+        self.panel_scopes: dict[str, dict[str, str]] = {}
         self._in: dict[str, list[Edge]] = defaultdict(list)  # dst -> edges, best first
         self.groups: dict[str, list[str]] = {
             k: list(v) for k, v in data.get("groups", {}).items()
@@ -136,6 +138,8 @@ class UIGraph:
         needs = set(data.get("needs_selection", []))
         menus = data.get("menus", {}).get("items", {})
         panels = data.get("panels", {})
+        self.panel_scopes = {p["open_with"]: p["control_scope"] for p in panels.values()
+                             if p.get("open_with") and p.get("control_scope")}
         tab_selectors = {
             p["open_with"]: p["tab_selector"]
             for p in panels.values()
@@ -410,10 +414,29 @@ class UIGraph:
                     )
                 )
         if refs_dir is not None and Path(refs_dir).is_dir():
+            valid_anchors = set()
+            for name, spec in self.anchored_controls.items():
+                anchors = spec.get('anchors', []) if isinstance(spec, dict) else []
+                delta = spec.get('anchor_delta', []) if isinstance(spec, dict) else []
+                bounds = spec.get('bounds', []) if isinstance(spec, dict) else []
+                numeric = lambda values, length: (isinstance(values, list) and len(values) == length
+                    and all(type(value) in (int, float) for value in values))
+                if (name in self.nodes and isinstance(anchors, list) and len(anchors) == 2
+                        and all(isinstance(anchor, str) for anchor in anchors)
+                        and len(set(anchors)) == 2
+                        and all(isinstance(anchor, str) and anchor not in self.anchored_controls
+                                and anchor in self.nodes and any(themed_pngs(Path(refs_dir) / anchor))
+                                for anchor in anchors)
+                        and numeric(delta, 2) and all(delta)
+                        and numeric(bounds, 4) and bounds[2] > 0 and bounds[3] > 0):
+                    valid_anchors.add(name)
+                else:
+                    out.append(Problem('invalid_anchor', f'{name}: needs two image-backed anchors and valid geometry', True))
             missing = [
                 n
                 for n in self.icon_names()
                 if not self.nodes[n].uia_selector
+                and n not in valid_anchors
                 and not any(themed_pngs(Path(refs_dir) / n))
             ]
             if missing:

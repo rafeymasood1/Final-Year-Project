@@ -4,14 +4,35 @@
       "title": "Adobe Illustrator",
       "courses": {
         "basics": {
-          "title": "Basics",
+          "title": "Your first color study",
           "modules": [
             {
               "id": "getting_started",
-              "title": "Getting started",
-              "lesson": "basics/getting_started.json"
+              "title": "1. Make a colored tile",
+              "lesson": "basics/getting_started.json",
+              "duration": "5-7 min",
+              "preparation": "Have Illustrator open. No previous experience needed; you will create a new document."
+            },
+            {
+              "id": "arrange_tiles",
+              "title": "2. Arrange a color study",
+              "lesson": "basics/arrange_tiles.json",
+              "duration": "5-7 min",
+              "preparation": "Continue with the colored tile from lesson 1, or bring your own rectangle."
+            },
+            {
+              "id": "navigate_and_save",
+              "title": "3. Review and save",
+              "lesson": "basics/navigate_and_save.json",
+              "duration": "4-6 min",
+              "preparation": "Continue with your three-tile color study from lesson 2."
             }
-          ]
+          ],
+          "level": "Beginner",
+          "duration": "15-20 min",
+          "preview": "color_study",
+          "description": "Build a three-color composition, from your first shape to an editable Illustrator file.",
+          "preparation": "Before you start: have Illustrator open. Lesson 1 creates a new document; the following lessons use that same file."
         }
       }
     }

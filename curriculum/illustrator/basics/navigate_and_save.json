@@ -1,0 +1,174 @@
+{
+  "app": "illustrator",
+  "id": "navigate-and-save",
+  "title": "3. Review and save",
+  "goal": "Navigate the artwork and save an editable Illustrator file.",
+  "steps": [
+    {
+      "type": "info",
+      "title": "See the detail; keep the design",
+      "say": "Your composition is ready. Now we'll look closely, move around the page, and return to the whole design. These tools change your view, not your artwork. Then we'll save an editable Illustrator file.",
+      "visual": "color_study",
+      "help": ""
+    },
+    {
+      "type": "try",
+      "title": "Open your color study",
+      "instruction": "Use the document with your three colored tiles.",
+      "say": "Use your three-tile color study for this lesson.",
+      "screen_context": "document_ready",
+      "screen_variants": {
+        "ready": {
+          "instruction": "Your three-tile document is ready.",
+          "say": "Your three-tile document is ready. Let's explore it with Zoom and Hand."
+        },
+        "missing_document": {
+          "instruction": "Open your three-tile color-study document.",
+          "say": "There is no document open. Open your three-tile color-study document."
+        },
+        "missing_artwork": {
+          "instruction": "Open the color-study document containing your three tiles.",
+          "say": "This document does not contain three tiles yet. Open your color-study document from the previous lesson."
+        }
+      },
+      "success": "Your three-tile composition is visible.",
+      "help": "Use the lesson selector to return to arranging tiles if you need the previous steps.",
+      "completion": {
+        "kind": "document_ready",
+        "min_rectangles": 3
+      }
+    },
+    {
+      "type": "do",
+      "title": "Look closely",
+      "instruction": "Click the highlighted Zoom tool.",
+      "say": "Choose Zoom to inspect an edge of your artwork.",
+      "success": "The Zoom tool is active.",
+      "help": "Press Z if the highlight is unavailable; the course detects the shortcut.",
+      "target": "zoom",
+      "completion": {
+        "kind": "shortcut",
+        "keys": "z"
+      }
+    },
+    {
+      "type": "try",
+      "title": "Zoom into one tile",
+      "instruction": "Click once near a tile.",
+      "say": "Click near a tile once. It looks bigger because you are closer to the page; the shape itself has not grown.",
+      "success": "The tile looks larger on screen.",
+      "help": "If you zoomed too far, Ctrl+0 fits the artboard back in the window.",
+      "completion": {
+        "kind": "zoom_in",
+        "baseline_previous": true
+      }
+    },
+    {
+      "type": "try",
+      "title": "Take one step back",
+      "instruction": "Hold Alt and click once to zoom out.",
+      "say": "With Zoom still active, hold Alt and click once to zoom out. Then release Alt.",
+      "success": "More of the page is visible.",
+      "help": "If your keyboard has no Alt key on the left, use the other Alt key. Ctrl+0 restores the whole artboard.",
+      "completion": {
+        "kind": "zoom_out"
+      }
+    },
+    {
+      "type": "do",
+      "title": "Move your view",
+      "instruction": "Click the highlighted Hand tool.",
+      "say": "Choose Hand to move your view without moving the shapes.",
+      "success": "The Hand tool is active.",
+      "help": "Press H if the highlight is unavailable; the course detects the shortcut.",
+      "target": "hand",
+      "completion": {
+        "kind": "shortcut",
+        "keys": "h"
+      }
+    },
+    {
+      "type": "try",
+      "title": "Explore the page",
+      "instruction": "Drag on the canvas with the Hand tool.",
+      "say": "Drag a little with Hand. The artboard and all its shapes move together on screen. You are looking around the document.",
+      "success": "The whole page shifts together; the tiles keep their arrangement.",
+      "help": "If only one tile moved, you were still using Selection. Use Ctrl+Z to undo that move, press H, and try again.",
+      "demonstration": {"kind": "pan_drag", "surface": "active_viewport", "caption": "Drag with Hand"},
+      "completion": {
+        "kind": "pan",
+        "baseline_previous": true
+      }
+    },
+    {
+      "type": "try",
+      "title": "Return to the whole design",
+      "instruction": "Press Ctrl+0 (zero).",
+      "say": "Fit the artboard in the window with Control plus zero. This is your way home whenever the page feels lost.",
+      "success": "The entire artboard fits in the window.",
+      "help": "Use View > Fit Artboard in Window if the shortcut does not work. Zero is the number key, not the letter O.",
+      "completion": {
+        "kind": "fit_artboard",
+        "keys": "ctrl+0"
+      }
+    },
+    {
+      "type": "try",
+      "title": "Save an editable copy",
+      "instruction": "Press Ctrl+S to save your color study.",
+      "say": "Save your color study with Control plus S.",
+      "screen_context": "save",
+      "screen_variants": {
+        "save_new": {
+          "instruction": "Press Ctrl+S to choose where to save your color study.",
+          "say": "Your document does not have a saved file yet. Press Control plus S to choose where to save it."
+        },
+        "save_existing": {
+          "instruction": "Press Ctrl+S to update your Illustrator file.",
+          "say": "Your document already has a file location. Press Control plus S to save your latest changes."
+        },
+        "already_saved": {
+          "instruction": "Your Illustrator file is already saved.",
+          "say": "Your Illustrator file is already saved with your latest changes."
+        },
+        "missing_document": {
+          "instruction": "Open your color-study document.",
+          "say": "There is no document open to save. Open your color-study document."
+        },
+        "save_location": {
+          "instruction": "Click the highlighted Save on your computer option.",
+          "say": "Illustrator is asking where to save. Choose Save on your computer for this exercise."
+        },
+        "save_dialog": {
+          "instruction": "Name the file color-study.ai, choose a folder, then click Save.",
+          "say": "Choose a folder you can find again. Name the file color-study and keep Adobe Illustrator as the file type. Click Save."
+        },
+        "illustrator_options": {
+          "instruction": "Keep the Illustrator Options defaults and click the highlighted OK button.",
+          "say": "The Illustrator Options window is open. Keep the default settings and click OK."
+        }
+      },
+      "success": "An Illustrator save-options dialog, or your document after saving.",
+      "help": "If Illustrator asks cloud or computer, choose the computer option for this exercise. If it was already saved, Ctrl+S updates that file without another dialog.",
+      "completion": {
+        "kind": "saved",
+        "keys": "ctrl+s"
+      }
+    },
+    {
+      "type": "try",
+      "title": "Review what you can now do",
+      "instruction": "Check your three tiles, and remember where you saved the file.",
+      "say": "Keep your saved Illustrator file so you can edit this color study later.",
+      "success": "Your three-tile document, saved as an editable .ai file.",
+      "help": "If you are unsure whether it saved, press Ctrl+S once more and complete any remaining save dialog.",
+      "completion": {
+        "kind": "saved",
+        "min_rectangles": 3,
+        "min_colors": 3,
+        "separate": true
+      }
+    }
+  ],
+  "summary": "You finished the color-study project. You practiced creating, selecting, copying, coloring, navigating, and saving. Try it again in a new document without the guide when you are ready."
+}

@@ -1,0 +1,21 @@
+<svg id="S_StandardScreen_Lg_N_2x" data-name="S_StandardScreen_Lg_N@2x" xmlns="http://www.w3.org/2000/svg" width="44" height="36" viewBox="0 0 44 36">
+  <defs>
+    <style>
+      .fillPale {
+        opacity: 0.15;
+      }
+
+      .fill {
+        fill-rule: evenodd;
+        opacity: 0.65;
+      }
+
+
+    </style>
+  </defs>
+  <title>S_StandardScreen_Lg_N@2x</title>
+  <path class="fillPale" d="M18,10H38V22H18V10Z"/>
+  <path id="Outline" class="fill" d="M18,10H38V22H18V10ZM16,5V23a1,1,0,0,0,1,1H39a1,1,0,0,0,1-1V5a1,1,0,0,0-1-1H17A1,1,0,0,0,16,5Z"/>
+  <path class="fillPale" d="M6,16V28H26V24H17a1,1,0,0,1-1-1V16H6Z"/>
+  <path class="fill" d="M4,11V29a1,1,0,0,0,1,1H27a1,1,0,0,0,1-1V24H26v4H6V16H16V10H5A1,1,0,0,0,4,11Z"/>
+  </svg>

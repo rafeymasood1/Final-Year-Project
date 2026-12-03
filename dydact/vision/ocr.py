@@ -11,7 +11,10 @@ Needs: pip install rapidocr onnxruntime   (the import below is `from rapidocr im
 from __future__ import annotations
 
 import difflib
+import hashlib
 import re
+from collections import OrderedDict
+from threading import RLock
 from dataclasses import dataclass
 
 import cv2
@@ -88,6 +91,24 @@ class TextFinder:
         return difflib.SequenceMatcher(None, nl, nt).ratio()
 
     def _recognize(self, frame: np.ndarray, region: tuple | None):
+        """Reuse exact unchanged crops; changed pixels or geometry invalidate immediately."""
+        x, y, w, h = region or (0, 0, frame.shape[1], frame.shape[0])
+        x, y = max(0, x), max(0, y)
+        crop = np.ascontiguousarray(frame[y:y+h, x:x+w])
+        if not crop.size:
+            return []
+        key = (x, y, crop.shape, crop.dtype.str, hashlib.blake2b(crop, digest_size=12).digest())
+        lock = self.__dict__.setdefault("_ocr_lock", RLock())
+        with lock:
+            cache = self.__dict__.setdefault("_ocr_cache", OrderedDict())
+            if key not in cache:
+                cache[key] = self._read(frame, region)
+                if len(cache) > 8:
+                    cache.popitem(last=False)
+            cache.move_to_end(key)
+            return [(text, list(box)) for text, box in cache[key]]
+
+    def _read(self, frame: np.ndarray, region: tuple | None):
         """-> [(line_text, [x,y,w,h] in full-frame coords), ...]"""
         x0, y0 = 0, 0
         crop = frame

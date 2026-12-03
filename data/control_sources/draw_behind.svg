@@ -1,0 +1,19 @@
+<svg id="S_DrawBehind_Xs_N_2x" data-name="S_DrawBehind_Xs_N@2x" xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26">
+  <defs>
+    <style>
+      .fill {
+        fill-rule: evenodd;
+        opacity: 0.65;
+      }
+
+      .fillPale {
+        opacity: 0.15;
+      }
+
+
+    </style>
+  </defs>
+  <title>S_DrawBehind_Xs_N@2x</title>
+  <path class="fill" d="M23,12H20a8,8,0,1,0-8,8v3a1,1,0,0,0,1,1H23a1,1,0,0,0,1-1V13A1,1,0,0,0,23,12ZM5.8,12A6.2,6.2,0,1,1,12,18.2,6.207,6.207,0,0,1,5.8,12Z"/>
+  <circle class="fillPale" cx="12" cy="12" r="6.2"/>
+  </svg>

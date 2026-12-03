@@ -1,96 +1,184 @@
 {
   "app": "illustrator",
-  "id": "meet-the-toolbox",
-  "title": "Take a tour of the app",
-  "goal": "Find your way around, draw a shape, and make it yours.",
+  "id": "first-colored-tile",
+  "title": "1. Make a colored tile",
+  "goal": "Create and color one rectangle in a new document.",
   "steps": [
     {
       "type": "info",
-      "presentation": "kinetic",
-      "phrases": [
-        "A logo,",
-        "a poster,",
-        "a graphic for your website:",
-        "Illustrator helps you bring ideas to life.",
-        "Let's start with one shape."
-      ],
-      "say": "A logo, a poster, a graphic for your website: Illustrator helps you bring ideas to life. Let's start with one shape."
+      "title": "A small project, built by you",
+      "say": "Let's make a color study: three simple shapes, with colors you choose. First, we'll make one colored tile. You'll work in your own document; I'll guide you to the controls.",
+      "visual": "color_study",
+      "help": ""
     },
     {
       "type": "try",
-      "say": "In Illustrator, choose File > New. Pick a preset and click Create. We'll use this new document for practice."
+      "title": "Start with a blank page",
+      "instruction": "Press Ctrl+N to open New Document.",
+      "say": "Let's create a web document for our color study. Press Control plus N to open the New Document window.",
+      "success": "A white artboard in a new document.",
+      "help": "Hold Control, press N, then release both keys.",
+      "screen_context": "new_document",
+      "screen_variants": {
+        "home_web": {
+          "title": "Choose a web document",
+          "instruction": "Select the highlighted Common preset: 1366 × 768 px.",
+          "say": "This is Illustrator's Welcome screen. The tiles in the middle are document presets: each gives you a starting page size. Letter and Postcard are print sizes. For our color study, choose Common, 1366 by 768 pixels. This gives us a web-sized artboard to draw on.",
+          "help": "Click Common in the middle row of presets. Its size is 1366 × 768 px."
+        },
+        "home": {
+          "title": "Create a web document",
+          "instruction": "Click the highlighted New file button.",
+          "say": "This is Illustrator's Welcome screen. It offers presets for starting a document and an Open button for existing files. We'll create a web document for our color study. Click New file at the upper left.",
+          "help": "Click the blue New file button at the upper left."
+        },
+        "new_document": {
+          "title": "Set up the web artboard",
+          "instruction": "Select the highlighted Web category at the top.",
+          "say": "This is the New Document window. The categories at the top group presets by their purpose. Choose Web for our color study.",
+          "help": "Click Web in the category row at the top of the New Document window."
+        },
+        "web_preset": {
+          "title": "Create the artboard",
+          "instruction": "Select the highlighted Common preset: 1366 × 768 px.",
+          "say": "Select Common, 1366 by 768 pixels. This sets the size of our web artboard.",
+          "help": "Click the highlighted Common preset."
+        },
+        "create_document": {
+          "title": "Open the artboard",
+          "instruction": "Click the highlighted Create button.",
+          "say": "Click Create to open your artboard. This is the page where you'll draw the first tile.",
+          "help": "Click Create at the lower right of the New Document window."
+        }
+      },
+      "completion": {
+        "kind": "document_new",
+        "keys": "ctrl+n"
+      }
+    },
+    {
+      "type": "do",
+      "title": "Choose Rectangle",
+      "instruction": "Click the highlighted Rectangle tool.",
+      "say": "Choose the Rectangle tool. This tool creates the tile for our study.",
+      "success": "The Rectangle tool is active.",
+      "help": "Rectangle may be inside a tool group. Follow any press-and-hold highlight. You can also press M; the course detects the shortcut.",
+      "target": "rectangle",
+      "completion": {
+        "kind": "shortcut",
+        "keys": "m"
+      }
+    },
+    {
+      "type": "try",
+      "title": "Draw your first tile",
+      "instruction": "Drag diagonally inside the white artboard, then release.",
+      "say": "Start away from the edge of the white page. Drag diagonally to make a rectangle, then release. Any size is fine; leave room for two more shapes.",
+      "success": "One rectangle, fully inside the white artboard.",
+      "help": "A size dialog means you clicked instead of dragging. Cancel it and drag again. If you made extra shapes, use Ctrl+Z to remove the extras.",
+      "demonstration": {"kind": "rectangle_drag", "surface": "active_artboard"},
+      "completion": {
+        "kind": "rectangle_created",
+        "baseline_previous": true
+      }
     },
     {
       "type": "info",
-      "say": "The artboard is your design's page. Tools create and edit artwork; panels let you adjust it. Follow the highlights to explore."
+      "title": "Select before you change",
+      "say": "Drawing creates an object. Selecting tells Illustrator which object to change. Look for an outline and small handles around your rectangle. Those handles resize it; we will use the edge to move it.",
+      "visual": "selection",
+      "help": ""
     },
     {
       "type": "do",
-      "target": "rectangle",
-      "say": "Posters and logos often start with simple shapes. Click the highlighted Rectangle tool to make your first one."
-    },
-    {
-      "type": "try",
-      "say": "Drag across the artboard to draw a rectangle. Give it some room: we'll move it and change its color."
-    },
-    {
-      "type": "do",
+      "title": "Choose Selection",
+      "instruction": "Click the highlighted Selection tool.",
+      "say": "Switch to the Selection tool: the solid arrow. We will use it to select and move whole objects.",
+      "success": "The solid-arrow Selection tool is active.",
+      "help": "Press V to choose Selection if the tool highlight is unavailable; the course detects the shortcut.",
       "target": "selection",
-      "say": "Want to move something? First select it. Click the highlighted Selection tool."
+      "completion": {
+        "kind": "shortcut",
+        "keys": "v"
+      }
     },
     {
       "type": "try",
-      "say": "Click your rectangle's edge, then drag it a little. The selection outline shows which object you're changing."
-    },
-    {
-      "type": "try",
-      "say": "Press Ctrl+Z to undo the move. Experimenting is easier when you know how to step back."
+      "title": "Select the tile",
+      "instruction": "Click your rectangle's edge once.",
+      "say": "Click the edge of your rectangle once to select it. The outline and handles show that it is selected.",
+      "screen_context": "selection",
+      "screen_variants": {
+        "already_selected": {
+          "instruction": "Your rectangle is already selected.",
+          "say": "Your rectangle is already selected. The outline and handles show which shape the appearance controls will change."
+        }
+      },
+      "success": "An outline and small square handles around the rectangle.",
+      "help": "Press Escape to leave any dialog, press V, then click the rectangle edge. Clicking empty space deselects the object.",
+      "completion": {
+        "kind": "selected"
+      }
     },
     {
       "type": "do",
-      "target": "zoom",
-      "say": "Small details need a closer look. Click the highlighted Zoom tool."
-    },
-    {
-      "type": "try",
-      "say": "Click near your rectangle to zoom in. Hold Alt and click to zoom out. You're changing the view, not the artwork's size."
-    },
-    {
-      "type": "do",
-      "target": "hand",
-      "say": "Need to see another part of your design? Click the highlighted Hand tool."
-    },
-    {
-      "type": "try",
-      "say": "Drag to move your view, like sliding paper across a desk. Then press Ctrl+0 to fit the artboard in the window."
+      "title": "Open its settings",
+      "instruction": "Follow the highlight to open Properties.",
+      "say": "Keep the rectangle selected and follow the highlight to open Properties. Its controls change to match the selected object.",
+      "screen_context": "guidance",
+      "success": "Properties contains appearance controls for the selected rectangle.",
+      "help": "Properties contains the selected shape's appearance controls. Follow the highlighted route to open it.",
+      "target": "properties"
     },
     {
       "type": "do",
-      "target": "selection",
-      "say": "Let's give your shape some personality. Switch back to the Selection tool."
+      "title": "Find Fill",
+      "instruction": "Click the highlighted Fill color control.",
+      "say": "Fill changes the inside of the shape. Click Fill in Properties. Stroke changes the edge; we are leaving that alone for now.",
+      "screen_variants": {
+        "properties_open": {
+          "instruction": "Your Properties panel is already open. Click the highlighted Fill control.",
+          "say": "Your Properties panel is already open. Fill changes the inside of your rectangle. Click the highlighted Fill control."
+        }
+      },
+      "success": "A color picker or swatches popover.",
+      "help": "If Fill is unavailable, close any popover with Escape and select the rectangle again. Expand Appearance in Properties if that section is collapsed.",
+      "target": "fill"
     },
     {
       "type": "try",
-      "say": "Click your rectangle's edge to select it. Keep it selected for the next step."
-    },
-    {
-      "type": "do",
-      "target": "properties",
-      "say": "Properties shows controls for whatever you've selected. Click the highlighted Properties tab to explore your rectangle's settings."
-    },
-    {
-      "type": "do",
-      "target": "fill",
-      "say": "Fill is the color inside a shape. Click the highlighted Fill control."
+      "title": "Choose your first color",
+      "instruction": "Choose a different color, then click outside the picker to close it.",
+      "say": "Choose a colored swatch different from the current fill. The diagonal red slash removes the fill, so choose a solid color for this tile. Then click outside the picker to close it.",
+      "screen_context": "fill",
+      "screen_variants": {
+        "close_picker": {
+          "instruction": "Your fill color has changed. Click outside the color picker to close it.",
+          "say": "Your rectangle now has its new fill color. Click outside the color picker to close it."
+        }
+      },
+      "success": "The rectangle interior has your chosen color and the color picker is closed.",
+      "help": "If Escape leaves the picker open, click outside it, then select the rectangle again. If only the border changes, reopen Fill and choose a swatch there.",
+      "completion": {
+        "kind": "fill_changed",
+        "keys": "esc",
+        "require_popup_closed": true,
+        "baseline_previous": true
+      }
     },
     {
       "type": "try",
-      "say": "Choose a color from the swatches, then press Escape to close the color picker. Your first edit is complete!"
-    },
-    {
-      "type": "try",
-      "say": "Your turn without highlights: draw another rectangle, move it, and give it a different fill color. Which color catches your eye first?"
+      "title": "Check your result",
+      "instruction": "Check that you have one colored rectangle on the artboard.",
+      "say": "Keep this document open for the next lesson.",
+      "success": "One colored tile, with room beside it for more shapes.",
+      "help": "If the tile is missing or uncolored, use Back to revisit drawing or Fill. Your colors and proportions do not need to match the example.",
+      "completion": {
+        "kind": "composition",
+        "min_rectangles": 1,
+        "min_colors": 1
+      }
     }
   ],
-  "summary": "You created shapes, moved them, changed their colors, and explored your view. Next time you're stuck finding a tool, ask in Query mode."
+  "summary": "Your first tile is ready. Next, make copies and arrange them into a three-color study. Keep this document open."
 }

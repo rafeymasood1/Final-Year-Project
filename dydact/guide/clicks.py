@@ -38,6 +38,10 @@ class ClickWatcher(QObject):
         self._listener = mouse.Listener(on_click=self._on_click)
         self._listener.start()
 
+    @property
+    def mouse_down(self):
+        return self._pressed
+
     def arm(self, rect: Rect, *, hold=False, release=False):
         self._hold_timer.stop()
         self._rect = rect

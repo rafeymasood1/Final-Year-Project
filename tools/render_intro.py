@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--width", type=int, default=1440)
     parser.add_argument("--height", type=int, default=900)
     parser.add_argument("--step", type=int, default=1)
+    parser.add_argument("--lesson", type=Path, default=Path("illustrator/basics/getting_started.json"))
     args = parser.parse_args()
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PySide6.QtCore import QStandardPaths
@@ -31,16 +32,16 @@ def main():
         font_path = QStandardPaths.locate(QStandardPaths.FontsLocation, filename)
         if font_path:
             QFontDatabase.addApplicationFont(font_path)
-    lesson = load_lesson(CURRICULUM / "illustrator/basics/getting_started.json")
+    lesson = load_lesson(CURRICULUM / args.lesson)
     if not 1 <= args.step <= len(lesson.steps):
         parser.error("--step is outside this lesson")
     step = lesson.steps[args.step - 1]
-    if step.type == "do":
-        parser.error("Tool steps use the guidance overlay")
-    phrases = step.phrases or text_phrases(step.say)
+    if step.type != "info":
+        parser.error("Action and practice steps use the side card; choose a concept step")
+    phrases = text_phrases(step.say)
     hero = LessonHero()
     hero.present(lesson.title, step.say, phrases, practice=step.type == "try",
-                 step_number=args.step)
+                 step_number=args.step, visual=step.visual)
     hero.resize(args.width, args.height)
     app.processEvents()
     args.output.mkdir(parents=True, exist_ok=True)

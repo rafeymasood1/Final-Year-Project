@@ -17,10 +17,14 @@ from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPi
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from dydact.course.hero import LessonHero
+from dydact.app_lifecycle import AppLifecycle
 from dydact.course.runner import CourseRunner
+from dydact.course.tutor_controller import TutorController
 from dydact.guide.guide import Guide
 from dydact.overlay.overlay import ACCENT, OverlayWindow, exclude_from_capture
 from dydact.ui.frontend import PromptBox
+from dydact.ui.development_skip import DevelopmentSkipButton
+from dydact.ui.guidance_cue import GuidanceCue
 from dydact.uigraph.graph import ContextError, UIGraph
 from dydact.vision.capture import ScreenCapture
 
@@ -63,15 +67,24 @@ def main():
     screen = QGuiApplication.primaryScreen()
     overlay = OverlayWindow(screen)
     overlay.show()
+    app.aboutToQuit.connect(overlay.close)
     cap = ScreenCapture(monitor_index=1)  # primary, same as the overlay
 
     box = PromptBox(screen, suggestions=graph.targets())
     box.quit_requested.connect(app.quit)
     guide = Guide(overlay, box, cap, graph)
     hero = LessonHero(screen)
-    course = CourseRunner(box, guide, graph, presentation=hero)
+    cue = GuidanceCue(screen)
+    course = CourseRunner(box, guide, graph, presentation=hero, cue=cue)
+    tutors = TutorController(box, course)
+    app.aboutToQuit.connect(tutors.close)
+    app.aboutToQuit.connect(cue.close)
+    # Temporary development shortcut; remove these two lines to retire it.
+    development_skip = DevelopmentSkipButton(screen, course)
+    app.aboutToQuit.connect(development_skip.close)
     app.aboutToQuit.connect(hero.close)
     app.aboutToQuit.connect(course.speech.close)
+    app.aboutToQuit.connect(course.activity.close)
     app.aboutToQuit.connect(guide.clicks.stop)
     box.show()
 
@@ -80,6 +93,9 @@ def main():
     box.set_fast_capture_available(
         exclude_from_capture(overlay) and exclude_from_capture(box)
     )
+    lifecycle = AppLifecycle(box, guide, overlay, guide.layout_detector.profile.get("processes", []), app, course=course)
+    app.aboutToQuit.connect(lifecycle.stop)
+    lifecycle.start()
 
     # The tray offers the same Quit Dydact action as the D menu.
     tray = QSystemTrayIcon(make_icon(), app)

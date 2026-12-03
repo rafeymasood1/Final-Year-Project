@@ -4,8 +4,8 @@ This is the "show me where it is" engine. It was the body of main.py; it now liv
 course runner (dydact/course/) can drive it too.
 
 Icon steps are found by template matching. Menu steps: the first word (File/Edit/...) is found by
-OCR and boxed like an icon; every later word is inside an already-open dropdown, which nothing can
-draw over, so Windows' own native highlight is moved onto it via UI Automation (menu_nav.py).
+OCR and boxed like an icon. Popup rows retain Windows' native focus highlight via
+UI Automation (menu_nav.py), with the purple companion as an additional cue.
 A step advances itself when the user clicks/holds inside the highlighted area, or types
 next / back / again.
 """
@@ -15,8 +15,11 @@ from __future__ import annotations
 import difflib
 import logging
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
+
+import numpy as np
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -29,6 +32,7 @@ from ..vision.coords import Rect
 from ..vision.find_icon import IconFinder, Match, to_gray
 from ..vision.layout import LayoutDetector
 from ..vision.ocr import TextFinder, TextMatch
+from ..vision.panel_text import find_panel_label, find_properties_fill, find_collapsed_properties
 from .clicks import ClickWatcher
 from .flyout import flyout_bounds
 from .menu_nav import highlight_item
@@ -95,6 +99,13 @@ class Entry:
     flyout_from: Rect | None = None
     click_bounds: Rect | None = None
     popup_bounds: Rect | None = None
+    retries: int = 0
+
+
+class ControlUnavailable(ValueError):
+    def __init__(self, node, message):
+        super().__init__(message)
+        self.node = node
 
 
 class Guide(QObject):
@@ -106,6 +117,10 @@ class Guide(QObject):
         int, int, object, object, float
     )  # generation, cursor, Route | Exception, {node: Match}, seconds
     route_finished = Signal(str)  # node id of a target whose route was fully shown
+    session_route_finished = Signal(int, str)
+    session_status = Signal(int, str)
+    session_context = Signal(int, str)
+    session_target = Signal(int, object)
     _menu_found = Signal(
         object, str, object, float
     )  # Entry, word, TextMatch | None | Exception, seconds
@@ -123,6 +138,11 @@ class Guide(QObject):
         self._scan = ThreadPoolExecutor(
             max_workers=SCAN_WORKERS
         )  # parallel icon matching inside a route
+        self._uia_warm = self._scan.submit(self.layout_detector.warm)
+        from PySide6.QtWidgets import QApplication
+        application = QApplication.instance()
+        if application is not None:
+            application.aboutToQuit.connect(self.layout_detector.close)
         self._finder = self._pool.submit(IconFinder)
         # OCR loads on its own thread so it no longer blocks the window from appearing.
         self._loader = ThreadPoolExecutor(max_workers=1)
@@ -172,6 +192,7 @@ class Guide(QObject):
     # ---- state ---------------------------------------------------------------
     def _reset(self):
         self.gen += 1
+        self._request_id = 0
         self.target: str | None = None  # node id being guided to; None = idle
         self.entries: list[
             Entry
@@ -180,9 +201,10 @@ class Guide(QObject):
         self.finished = False  # the route reached the target itself
         self.selected = False  # the user passed a "select something" step
         self.replans = 0
+        self._control_retries = 0
         self._pre: dict = {}  # matches the BFS already found on the latest screenshot
         self._menu_idx = 0  # which word of the current menu step's path we're on
-        self._pending: str | None = (
+        self._pending: tuple[str, int] | None = (
             None  # text typed while busy; runs when the work is done
         )
 
@@ -191,8 +213,9 @@ class Guide(QObject):
         self._busy = False
         self.box.set_busy(False)
         if self._pending:
-            text, self._pending = self._pending, None
-            QTimer.singleShot(0, lambda: self.search(text))
+            (text, request_id), self._pending = self._pending, None
+            generation = self.gen
+            QTimer.singleShot(0, lambda: self.search(text, request_id=request_id) if generation == self.gen else None)
 
     def _stale(self, e: Entry) -> bool:
         """True when a worker result belongs to a search that was cleared/replaced meanwhile."""
@@ -228,7 +251,7 @@ class Guide(QObject):
         missing = [
             n
             for n in self.graph.icon_names()
-            if n not in finder.refs and not self.graph.nodes[n].uia_selector
+            if n not in finder.refs and n not in getattr(finder, "anchored", {}) and not self.graph.nodes[n].uia_selector
         ]
         if missing:
             print(
@@ -252,17 +275,18 @@ class Guide(QObject):
         self._reset()
         self.clicks.disarm()
         self.overlay.clear()
+        self.overlay.set_capture_hidden(False)
         self.box.setWindowOpacity(1.0)
         self._busy = False
         self.box.set_busy(False)
         self.box.set_status("")
 
     # ---- input -------------------------------------------------------------
-    def search(self, text: str):
+    def search(self, text: str, *, request_id=0):
         if not self.ensure_app_available():
             return
         if self._busy:
-            self._pending = text  # don't drop it: run it when the work is done
+            self._pending = (text, request_id)  # retain the identity of queued work
             self.box.set_status("Still working - your input is queued.")
             return
         t = text.strip()
@@ -292,6 +316,7 @@ class Guide(QObject):
             self.box.input.selectAll()
             return
         self._reset()
+        self._request_id = request_id
         self.target = node
         self._go(0)
 
@@ -346,6 +371,7 @@ class Guide(QObject):
             )
             self.target = None
             self.box.input.selectAll()
+            self.session_route_finished.emit(self._request_id, done)
             self.route_finished.emit(done)
             return
         self._expand(i)
@@ -361,6 +387,7 @@ class Guide(QObject):
             return
         if self.hide_ms:
             self.box.setWindowOpacity(0.0)
+            self.overlay.set_capture_hidden(True)
 
         def run():
             if gen != self.gen:  # cleared / replaced while we waited
@@ -371,6 +398,7 @@ class Guide(QObject):
 
     # ---- BFS: expand the target into steps (fresh screenshot) ---------------
     def _expand(self, i: int):
+        self.session_status.emit(self._request_id, "replanning")
         self._busy = True
         self.box.set_busy(True)
         self.box.set_status("Looking at the screen...")
@@ -395,18 +423,21 @@ class Guide(QObject):
         try:
             finder = self._finder.result()
             node = self.graph.nodes[target]
-            if node.locatable and not node.uia_selector and target not in finder.refs:
+            if node.locatable and not node.uia_selector and target not in finder.refs and target not in getattr(finder, "anchored", {}):
                 raise ValueError(f"{target} has no matching images in data/refs.")
             if node.uia_selector:
-                hit, panel_visible = self._uia_control(target, visible, refresh=True)
-                if hit is not None or target not in finder.refs:
+                hit, panel_visible = self._screen_control(target, frame, visible)
+                if hit is not None and hit.ref in ("uia_open", "ocr_open"):
+                    self._expanded.emit(gen, i, Route(target, []), {target: hit}, time.perf_counter() - t0)
+                    return
+                if hit is not None or target not in finder.refs or target in self.graph.panel_menus:
                     if hit is None and panel_visible:
-                        raise ValueError(self._control_hint(node))
+                        raise ControlUnavailable(node.id, self._control_hint(node))
                     seen[target] = hit
 
                     def located(name):
                         if name not in seen:
-                            seen[name] = self._uia_control(name, visible, refresh=True)[
+                            seen[name] = self._screen_control(name, frame, visible)[
                                 0
                             ]
                         return seen[name] is not None
@@ -424,14 +455,10 @@ class Guide(QObject):
             layout_ms = (time.perf_counter() - layout_started) * 1000
             finder.search_regions = layout.regions
             finder.prepare_frame(gray, visible=visible)
-            warm_started = time.perf_counter()
-            if not finder.scale_confirmed:
-                finder.warm_scale(gray, visible=layout.mask)
             log.info(
-                "Search preparation target=%s layout_ms=%.1f warm_ms=%.1f confirmed=%s",
+                "Search preparation target=%s layout_ms=%.1f confirmed=%s",
                 target,
                 layout_ms,
-                (time.perf_counter() - warm_started) * 1000,
                 finder.scale_confirmed,
             )
             bfs_started = time.perf_counter()
@@ -443,6 +470,7 @@ class Guide(QObject):
                 seen,
                 visible=layout.mask,
                 app_visible=visible,
+                cancelled=lambda: gen != self.gen,
             )
             log.info(
                 "BFS target=%s relaxed=False elapsed_ms=%.1f scale=%g confirmed=%s",
@@ -455,7 +483,7 @@ class Guide(QObject):
                 # The graph is about to say "switch toolbar" / "can't reach it". That is only right
                 # if the icons really are absent, so look once more: whole scale sweep, lower
                 # threshold. (Screens where the first pass missed an icon end
-                # up here; the box label shows the score so you can see how sure the match is.)
+                # up here; verification still uses the matcher score internally.)
                 seen = {}
                 bfs_started = time.perf_counter()
                 res = self._route(
@@ -467,6 +495,7 @@ class Guide(QObject):
                     relaxed=True,
                     visible=layout.mask,
                     app_visible=visible,
+                    cancelled=lambda: gen != self.gen,
                 )
                 log.info(
                     "BFS target=%s relaxed=True elapsed_ms=%.1f scale=%g confirmed=%s",
@@ -475,6 +504,8 @@ class Guide(QObject):
                     finder.scale_hint,
                     finder.scale_confirmed,
                 )
+        except CancelledError:
+            return
         except (
             Exception
         ) as e:  # e.g. an icon in contexts.json with no refs/<icon>/ folder
@@ -492,11 +523,77 @@ class Guide(QObject):
             visible,
             refresh=refresh,
             scope=scope,
+            timeout=1.2 if name == "fill" else None,
         )
         hit = Match(name, 1.0, box, 1.0, "uia") if box is not None else None
         return hit, panel_visible
 
+    def _screen_control(self, name, frame, visible):
+        if name in ("fill", "properties") and (name == "properties" or not getattr(self.layout_detector, "control_disabled", False)):
+            # The custom-drawn Properties pane often exposes no Fill provider.
+            # Read its visible labels before paying a cross-process UIA timeout.
+            ys, xs = np.nonzero(visible)
+            if len(xs) and getattr(self, "_text_finder", None) is not None:
+                left, right = int(xs.min()), int(xs.max())+1
+                width = min(right-left, max(360, round((right-left)*.32)))
+                region = (right-width, int(ys.min()), width, int(ys.max()-ys.min()+1))
+                layout = SimpleNamespace(mask=visible)
+                previous = getattr(self, "_properties_region", None)
+                regions = [tuple(previous)] if previous is not None else []
+                regions.append(region)
+                for roi in dict.fromkeys(regions):
+                    started = time.perf_counter()
+                    if name == "fill":
+                        hit = find_properties_fill(frame, visible, layout, self._text_finder, region=roi)
+                    else:
+                        allowed = np.zeros_like(visible)
+                        rx, ry, rw, rh = map(int, roi)
+                        allowed[max(0, ry):min(frame.shape[0], ry+rh), max(0, rx):min(frame.shape[1], rx+rw)] = True
+                        allowed &= visible
+                        hit = find_panel_label(frame, visible, SimpleNamespace(mask=allowed, canvases=[]), self._text_finder,
+                                               "Properties", ("Layers", "Libraries", "Comments", "Properties"))
+                    if hit is not None:
+                        if name == "properties" and hit.ref == "ocr_open":
+                            self._properties_region = roi
+                        log.info("%s found by scoped OCR in %.1f ms", name, (time.perf_counter()-started)*1000)
+                        return hit, True
+        scope = self.graph.panel_scopes.get(name)
+        if scope:
+            pane, _ = self.layout_detector.visible_control(scope, visible, refresh=True)
+            if pane is not None and pane[2] >= 100 and pane[3] >= 80:
+                self._properties_region = tuple(pane)
+                return Match(name, 1.0, pane, 1.0, "uia_open"), True
+        if name == 'properties':
+            future = getattr(self, '_finder', None)
+            if future is not None and getattr(future, 'done', lambda: False)():
+                hit = find_collapsed_properties(frame, visible, future.result())
+                if hit is not None:
+                    return hit, False  # A collapsed opener is not an expanded pane.
+        hit, panel_visible = self._uia_control(name, visible, refresh=True)
+        if name == "fill" and hit is None and not getattr(self.layout_detector, "control_disabled", False):
+            layout = SimpleNamespace(mask=visible)
+            panes = getattr(self.layout_detector, "control_scope_bounds", [])
+            for pane in [*panes, None]:
+                hit = find_properties_fill(frame, visible, layout, self._text_finder, pane=pane)
+                if hit is not None:
+                    panel_visible = True
+                    break
+        if name in self.graph.panel_menus:
+            node = self.graph.nodes[name]
+            layout = self.layout_detector.detect(visible, frame=frame)
+            label = node.uia_selector.get("name", name)
+            text_hit = find_panel_label(frame, visible, layout, self._text_finder, label,
+                                        ("Layers", "Libraries", "Comments", "Properties"))
+            if text_hit is not None and (hit is None or text_hit.ref == "ocr_open"):
+                hit = text_hit
+                if text_hit.ref == "ocr_open":
+                    x, y, w, h = text_hit.box
+                    self._properties_region = (max(0, x-2*h), max(0, y-h), max(350, 5*w), frame.shape[0]-max(0, y-h))
+        return hit, panel_visible
+
     def _control_hint(self, node):
+        if node.id == "fill":
+            return "Fill is unavailable. Select the shape and expand Appearance in Properties, then retry."
         action = (
             "Scroll the panel or select artwork of the appropriate type, then try again."
             if node.needs_selection
@@ -515,12 +612,15 @@ class Guide(QObject):
         *,
         visible=None,
         app_visible,
+        cancelled=None,
     ) -> Route:
         def match(name: str):
+            if cancelled is not None and cancelled():
+                raise CancelledError("Guidance changed")
             hit, _ = self._uia_control(name, app_visible)
             if hit is not None:
                 return hit
-            if name in finder.refs:
+            if name in finder.refs or name in getattr(finder, "anchored", {}):
                 # Try the wider scale range for the requested icon before choosing a fallback route.
                 if relaxed and name == target:
                     hit = finder.find(
@@ -529,15 +629,16 @@ class Guide(QObject):
                         visible=visible,
                         extended_scales=True,
                         full_sweep=True,
+                        cancelled=cancelled,
                     )
                     if hit is not None:
                         return hit
                 return (
                     finder.find(
-                        gray, name, visible=visible, thr=RELAXED_THR, full_sweep=True
+                        gray, name, visible=visible, thr=RELAXED_THR, full_sweep=True, cancelled=cancelled
                     )
                     if relaxed
-                    else finder.find(gray, name, visible=visible)
+                    else finder.find(gray, name, visible=visible, cancelled=cancelled)
                 )
             return None
 
@@ -569,12 +670,33 @@ class Guide(QObject):
         if self.target is None:
             return
         if isinstance(route, Exception):
+            if isinstance(route, ControlUnavailable) and route.node == "fill" and self._control_retries < 1:
+                self._control_retries += 1
+                self._busy = True
+                self.box.set_busy(True)
+                self.box.set_status("Waiting for Properties to update…")
+                QTimer.singleShot(200, lambda: self._expand(i) if gen == self.gen and self.target else None)
+                return
+            self.session_status.emit(self._request_id, "failed")
             self.box.set_status(f"{route}", "error")
+            return
+        if not route.steps:
+            self.clicks.disarm()
+            self.overlay.clear()
+            done = self.target
+            self.target = None
+            self.finished = True
+            self.box.set_status(f"{done.title()} is already open.", "ok")
+            request = self._request_id
+            self.session_context.emit(request, "already_open")
+            self.session_route_finished.emit(request, done)
+            self.route_finished.emit(done)
             return
         self.finished = route.steps[-1].final
         if not self.finished:  # a step whose result can't be predicted (toolbar switch): route again after it
             self.replans += 1
             if self.replans > MAX_REPLANS:
+                self.session_status.emit(self._request_id, "failed")
                 self.box.set_status(
                     f"Still can't find {self.target} after switching toolbars. Check that it "
                     f"exists in your workspace.",
@@ -584,6 +706,7 @@ class Guide(QObject):
         for s in route.steps:
             self.entries.append(Entry(s, reachable=route.reachable or not s.final))
         self._pre = seen
+        self.session_status.emit(self._request_id, "ready")
         self._go(i)
 
     # ---- show one step -----------------------------------------------------
@@ -629,10 +752,12 @@ class Guide(QObject):
             finder = self._finder.result()
             node = self.graph.nodes[e.step.node]
             if node.uia_selector:
-                hit, panel_visible = self._uia_control(node.id, visible, refresh=True)
-                if hit is not None or node.id not in finder.refs:
+                hit, panel_visible = self._screen_control(node.id, frame, visible)
+                if hit is not None or node.id not in finder.refs or node.id in self.graph.panel_menus:
                     if hit is None and panel_visible:
-                        hit = ValueError(self._control_hint(node))
+                        hit = ControlUnavailable(node.id, self._control_hint(node))
+                    elif hit is None and node.id == "fill":
+                        hit = ControlUnavailable(node.id, self._control_hint(node))
                     self._done.emit(e, hit, time.perf_counter() - t0)
                     return
             gray = to_gray(frame)
@@ -654,6 +779,7 @@ class Guide(QObject):
                 visible=visible[y0:y1, x0:x1],
                 flyout=e.flyout_from is not None,
                 extended_scales=True,
+                cancelled=lambda: self._stale(e),
             )
             if result is not None:
                 result = replace(
@@ -666,6 +792,8 @@ class Guide(QObject):
                         self.cap.monitor,
                         (frame.shape[1], frame.shape[0]),
                     )
+        except CancelledError:
+            return
         except Exception as ex:
             log.debug("_find failed; using existing fallback", exc_info=True)
             result = ex
@@ -682,13 +810,30 @@ class Guide(QObject):
     def _show_result(self, e: Entry, m, secs: float):
         if self._stale(e):
             return
+        if m is not None and not isinstance(m, Exception) and m.ref in ("uia_open", "ocr_open"):
+            self.session_context.emit(self._request_id, "already_open")
+            if self._stale(e):
+                return
+            self._idle()
+            self.finished = e.step.final
+            self._go(self.cursor + 1)
+            return
         self._idle()
         self.box.input.selectAll()
         line, icon = self._line(e), e.step.node
         if isinstance(m, Exception):
+            if isinstance(m, ControlUnavailable) and m.node == "fill" and e.retries < 1:
+                e.retries += 1
+                self._busy = True
+                self.box.set_busy(True)
+                self.box.set_status("Waiting for Properties to update…")
+                QTimer.singleShot(200, lambda: self._locate(e) if not self._stale(e) else None)
+                return
+            self.session_status.emit(self._request_id, "failed")
             self.clicks.disarm()
             self.box.set_status(f"{line}  - {m}{self._nav_hint()}", "error")
         elif m is None:
+            self.session_status.emit(self._request_id, "failed")
             self.clicks.disarm()
             why = (
                 "contexts.json knows no way to reveal it"
@@ -701,6 +846,7 @@ class Guide(QObject):
             )
         else:
             x, y, w, h = m.box
+            self.session_status.emit(self._request_id, "ready")
             e.highlight = e.click_bounds or Rect(x, y, w, h)
             self.clicks.arm(
                 e.highlight,
@@ -709,26 +855,25 @@ class Guide(QObject):
             )
             is_flyout = e.flyout_from is not None
             if is_flyout:
-                self.overlay.clear()
                 self.overlay.show_box(e.highlight, flyout=e.popup_bounds or e.highlight)
             else:
-                score = "" if m.ref == "uia" else f"  {m.score:.2f}"
-                self.overlay.show_box(e.highlight, f"{self.cursor + 1}. {icon}{score}")
-            cx, cy = m.center
-            took = f", {secs:.1f} s" if secs else ""
+                label = "" if getattr(self, "course_cues", False) and self.box.mode == "course" else f"{self.cursor + 1}. {icon.replace('_', ' ').title()}"
+                self.overlay.show_box(e.highlight, label)
+            verb = "Press and hold" if e.step.action == "long_press" else "Click"
+            self.session_target.emit(self._request_id, {"rect": e.highlight, "text": f"{verb} {icon.replace('_', ' ').title()}."})
             instruction = (
-                " Release over the highlighted row to select it (or click if already released)."
+                (" Release over the highlighted row to select it." if self.clicks.mouse_down
+                 else " Click the highlighted row to select it.")
                 if is_flyout
                 else ""
             )
             self.box.set_status(
-                f"{line}  [{icon} at ({cx}, {cy}){took}]{instruction}{self._nav_hint()}",
+                f"{line}{instruction}{self._nav_hint()}",
                 "ok",
             )
 
     # ---- menu steps: word 0 (top bar) via OCR+box; later words (inside an
-    # already-open dropdown) via UIA native highlight - nothing we draw can
-    # render above an open popup menu, but Windows' own highlight can -------
+    # already-open dropdown) via UIA native highlight plus companion cue. ----
     def _locate_menu_word(self, e: Entry):
         node = self.graph.nodes[e.step.node]
         word = node.path[self._menu_idx]
@@ -777,6 +922,8 @@ class Guide(QObject):
             self.box.set_status(f"Screen capture failed: {e}", "error")
             self.box.input.selectAll()
             return None
+        finally:
+            self.overlay.set_capture_hidden(False)
 
     def _find_menu_word(self, frame, e: Entry, word: str, region):  # worker thread
         t0 = time.perf_counter()
@@ -829,13 +976,14 @@ class Guide(QObject):
             return
         x, y, w, h = m.box
         self.clicks.arm(Rect(x, y, w, h))
+        self.session_target.emit(self._request_id, {"rect": Rect(x, y, w, h), "text": f"Click {_w(word)}."})
         if self._menu_idx == 0:  # nothing covers the menu bar: draw our own box
             self.overlay.show_box(
-                Rect(x, y, w, h), f"{self.cursor + 1}. {word}  {m.score:.2f}"
+                Rect(x, y, w, h), f"{self.cursor + 1}. {_w(word)}"
             )
             hl = ""
         else:  # inside an open dropdown: Windows' own highlight
-            self.overlay.clear()  # is already on it (moved there by highlight_item)
+            self.overlay.show_box(Rect(x, y, w, h), flyout=Rect(x, y, w, h))
             hl = " (highlighted on screen)"
         why = f"  {node.does}" if last and node.does else ""
         self.box.set_status(

@@ -5,6 +5,7 @@ __pycache__/
 .env.*
 *.pyc
 data/progress.json
+data/tutor.json
 data/speech/
 tools/menu_tree.crawled.txt
 tools/properties.crawled.json

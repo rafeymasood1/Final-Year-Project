@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" data-name="S_Gradient_Xs_N@2x" height="26" id="S_Gradient_Xs_N_2x" viewBox="0 0 26 26" width="26">
+  <defs>
+    <style>
+      .fill {
+        fill-rule: evenodd;
+        opacity: 0.65;
+      }
+
+      .cls-1 {
+        fill: #4b4b4b;
+      }
+
+      .cls-1, .cls-2, .cls-3, .cls-4, .cls-5, .cls-6, .cls-7 {
+        isolation: isolate;
+      }
+
+      .cls-2 {
+        fill: #666;
+      }
+
+      .cls-3 {
+        fill: #838383;
+      }
+
+      .cls-4 {
+        fill: #9f9f9f;
+      }
+
+      .cls-5 {
+        fill: #cacaca;
+      }
+
+      .cls-6 {
+        fill: #e7e7e7;
+      }
+
+      .cls-7 {
+        fill: #2d2d2d;
+      }
+
+
+    </style>
+  </defs>
+  <title>S_Gradient_Xs_N@2x</title>
+  <path class="fill" d="M6,6H20V20H6ZM4,5V21a1,1,0,0,0,1,1H21a1,1,0,0,0,1-1V5a1,1,0,0,0-1-1H5A1,1,0,0,0,4,5Z" />
+  <rect class="cls-1" height="14" width="2" x="8" y="6" />
+  <rect class="cls-2" height="14" width="2" x="10" y="6" />
+  <rect class="cls-3" height="14" width="2" x="12" y="6" />
+  <rect class="cls-4" height="14" width="2" x="14" y="6" />
+  <rect class="cls-5" height="14" width="2" x="16" y="6" />
+  <rect class="cls-6" height="14" width="2" x="18" y="6" />
+  <rect class="cls-7" height="14" width="2" x="6" y="6" />
+  </svg>

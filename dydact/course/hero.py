@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -20,13 +20,22 @@ from ..overlay.overlay import exclude_from_capture
 
 
 def text_phrases(text: str) -> tuple[str, ...]:
-    """Keep sentences readable on stage without requiring per-step JSON markup."""
-    phrases = []
-    for sentence in re.split(r"(?<=[.!?;:])\s+", text.strip()):
-        words = sentence.split()
-        for start in range(0, len(words), 9):
-            phrases.append(" ".join(words[start:start + 9]))
-    return tuple(phrase for phrase in phrases if phrase)
+    """Display complete sentences; never cut at a word limit, colon, or semicolon."""
+    text = text.strip()
+    sentences, start = [], 0
+    abbreviations = {"e.g.", "i.e.", "etc.", "mr.", "mrs.", "ms.", "dr.", "vs.", "fig.", "no."}
+    for end in re.finditer(r'''[.!?]+["”’']*(?=\s|$)''', text):
+        prefix = text[:end.end()].rstrip('"”’\'')
+        word = prefix.split()[-1]
+        if word.lower() in abbreviations or re.fullmatch(r"(?:[A-Za-z]\.)+", word):
+            continue
+        sentence = text[start:end.end()].strip()
+        if sentence:
+            sentences.append(sentence)
+        start = end.end()
+    if text[start:].strip():
+        sentences.append(text[start:].strip())
+    return tuple(sentences)
 
 
 class LessonHero(QWidget):
@@ -40,6 +49,7 @@ class LessonHero(QWidget):
         self._phrases = ()
         self._text = ""
         self._title = ""
+        self._visual = ""
         self._index = 0
         self._progress = 0.0
         self._reveal = 1.0
@@ -47,6 +57,7 @@ class LessonHero(QWidget):
         self._practice = False
         self._settled = False
         self._step_label = "01"
+        self._resume_visible = False
         self._transition = QVariantAnimation(self, duration=440)
         self._transition.setStartValue(0.0)
         self._transition.setEndValue(1.0)
@@ -60,9 +71,13 @@ class LessonHero(QWidget):
             self.setGeometry(self._screen.availableGeometry())
 
     def present(self, title: str, text: str, phrases: tuple[str, ...], *, animated=True,
-                practice=False, step_number=1):
+                practice=False, step_number=1, visual=""):
         self._resize_to_screen()
-        self._title, self._text, self._phrases = title, text, phrases
+        self._title, self._text = title, text
+        # Narration is authoritative. Legacy custom fragments cannot reintroduce
+        # half-sentence displays through a different caller or lesson file.
+        self._phrases = text_phrases(text)
+        self._visual = visual
         self._index, self._progress = 0, 0.0
         self._static = not animated
         self._practice, self._settled = practice, practice and not animated
@@ -71,11 +86,29 @@ class LessonHero(QWidget):
         self.setAccessibleDescription(text)
         self.show()
         exclude_from_capture(self)
-        self._transition.start()
+        if animated:
+            self._transition.start()
+        else:
+            self.show_static()
 
     def clear(self):
+        self._resume_visible = False
         self._transition.stop()
         self.hide()
+
+    def pause(self):
+        self._resume_visible = not self.isHidden()
+        if self._transition.state() == QAbstractAnimation.Running:
+            self._transition.pause()
+        self.hide()
+
+    def resume(self):
+        if self._resume_visible:
+            self._resize_to_screen()
+            self.show()
+            if self._transition.state() == QAbstractAnimation.Paused:
+                self._transition.resume()
+            self._resume_visible = False
 
     def show_static(self):
         self._static = True
@@ -92,20 +125,18 @@ class LessonHero(QWidget):
     def position(self, position: int, duration: int):
         if self.isHidden() or self._static or duration <= 0 or not self._phrases:
             return
-        self._progress = max(0.0, min(1.0, position / duration))
-        # Approximate phrase boundaries from word counts; playback position keeps
-        # transitions paused while audio is loading, seeking, or stalled.
-        weights = [len(phrase.split()) + 0.6 for phrase in self._phrases]
-        cursor, index = 0.0, len(weights) - 1
-        for i, weight in enumerate(weights):
-            cursor += weight / sum(weights)
-            if self._progress < cursor:
-                index = i
-                break
-        if index != self._index:
-            self._index = index
-            self._transition.stop()
-            self._transition.start()
+        fraction = max(0.0, min(1.0, position / duration))
+        self._progress = (self._index + fraction) / len(self._phrases)
+        self.update()
+
+    def sentence(self, index: int):
+        """Switch only when this sentence's audio actually enters playback."""
+        if self.isHidden() or self._static or not 0 <= index < len(self._phrases):
+            return
+        self._index = index
+        self._progress = index / len(self._phrases)
+        self._transition.stop()
+        self._reveal = 1.0  # show the entire sentence when its first word plays
         self.update()
 
     def _animate(self, value):
@@ -120,6 +151,32 @@ class LessonHero(QWidget):
         font.setWeight(QFont.Bold if bold else QFont.Normal)
         font.setLetterSpacing(QFont.AbsoluteSpacing, tracking)
         return font
+
+    def _sentence_layout(self, text, width, height, pixels):
+        """Wrap and fit the whole sentence instead of dividing it into screens."""
+        while True:
+            layout = QTextLayout(text, self._font(pixels, bold=True, tracking=-.4))
+            if not self._static:
+                words = list(re.finditer(r"\b[\w']+\b", text))
+                if words:
+                    accent = QTextCharFormat()
+                    accent.setForeground(QColor("#BEA3FF"))
+                    span = QTextLayout.FormatRange()
+                    span.start, span.length, span.format = words[-1].start(), len(words[-1].group()), accent
+                    layout.setFormats([span])
+            layout.beginLayout()
+            measured_height = 0.0
+            while True:
+                line = layout.createLine()
+                if not line.isValid():
+                    break
+                line.setLineWidth(width)
+                line.setPosition(QPointF((width-line.naturalTextWidth()) / 2, measured_height))
+                measured_height += line.height() * 1.12
+            layout.endLayout()
+            if measured_height <= height or pixels <= 14:
+                return layout, measured_height
+            pixels -= 2
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -163,39 +220,32 @@ class LessonHero(QWidget):
         p.drawText(QRectF(margin, height * .23, width - 2 * margin, 30),
                    Qt.AlignCenter, self._title.upper())
 
+        if self._visual:
+            self._paint_example(p, width, height)
+
         text = self._text if self._static else self._phrases[self._index]
-        text = text.strip().rstrip(",:")
-        text = text[:1].upper() + text[1:]
+        text = text.strip()
         size = min(92, max(32, round(width * .064))) if not self._static else min(46, max(23, round(width * .035)))
+        if self._visual:
+            size = min(size, 48 if not self._static else 27)
         content_width = max(160, min(1050, width - margin * 3))
-        layout = QTextLayout(text, self._font(size, bold=True, tracking=-1.6))
-        accent = QTextCharFormat()
-        accent.setForeground(QColor("#BEA3FF"))
-        words = list(re.finditer(r"\b[\w']+\b", text))
-        if words and not self._static:
-            final = words[-1]
-            span = QTextLayout.FormatRange()
-            span.start, span.length, span.format = final.start(), len(final.group()), accent
-            layout.setFormats([span])
-        layout.beginLayout()
-        y = 0.0
-        while True:
-            line = layout.createLine()
-            if not line.isValid():
-                break
-            line.setLineWidth(content_width)
-            line.setPosition(QPointF((content_width - line.naturalTextWidth()) / 2, y))
-            y += line.height() * 1.12
-        layout.endLayout()
+        if self._visual:
+            unit = min(width * .32, height * .5, 440)
+            top = height * .30 + unit * .49 + 48
+            bottom = height * .88 - 30
+        else:
+            top, bottom = height * .30, height * .70
+        layout, y = self._sentence_layout(text, content_width, bottom-top, size)
         p.save()
         p.setOpacity(self._reveal)
         p.setPen(QColor("#F7F2FF"))
         layout.draw(p, QPointF((width - content_width) / 2,
-                              (height - y) / 2 + 22 * (1 - self._reveal)))
+                              (top+bottom-y) / 2
+                              + 22 * (1 - self._reveal)))
         p.restore()
 
         # Phrase markers and a fine progress line, below the typography.
-        center_y = height * .76
+        center_y = height * (.88 if self._visual else .76)
         count = len(self._phrases)
         for i in range(count):
             x = width / 2 + (i - (count - 1) / 2) * 24
@@ -205,6 +255,37 @@ class LessonHero(QWidget):
         track = QRectF(width / 2 - 100, center_y + 26, 200, 2)
         p.fillRect(track, QColor("#302A40"))
         p.fillRect(QRectF(track.x(), track.y(), 200 * self._progress, 2), QColor("#B39AFA"))
+
+    def _paint_example(self, painter, width, height):
+        """A course illustration, separate from the learner's actual document."""
+        painter.save()
+        painter.setOpacity(self._reveal)
+        unit = min(width * .32, height * .5, 440)
+        x, y = (width - unit) / 2, height * .30
+        board = QRectF(x, y, unit, unit * .49)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor("#F7F2ED"))
+        painter.drawRoundedRect(board, 8, 8)
+        if self._visual == "color_study":
+            for dx, dy, w, h, color in (
+                (.09, .09, .28, .31, "#6854DA"),
+                (.40, .09, .22, .31, "#F0AC63"),
+                (.65, .09, .26, .31, "#57B9A2"),
+            ):
+                painter.fillRect(QRectF(x + unit * dx, y + unit * dy, unit * w, unit * h), QColor(color))
+        else:
+            shape = QRectF(x + unit * .28, y + unit * .10, unit * .44, unit * .29)
+            painter.fillRect(shape, QColor("#6854DA"))
+            painter.setPen(QPen(QColor("#3796FF"), 2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(shape.adjusted(-4, -4, 4, 4))
+            for px in (shape.left() - 4, shape.center().x(), shape.right() + 4):
+                for py in (shape.top() - 4, shape.bottom() + 4):
+                    painter.fillRect(QRectF(px - 3, py - 3, 6, 6), QColor("#3796FF"))
+        painter.setFont(self._font(10, tracking=2))
+        painter.setPen(QColor("#A89DBE"))
+        painter.drawText(QRectF(x, board.bottom() + 12, unit, 20), Qt.AlignCenter, "EXAMPLE / YOUR COLORS CAN DIFFER")
+        painter.restore()
 
     def _paint_practice(self, painter, width, height):
         card_width = min(940, width - 64)

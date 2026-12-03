@@ -1,0 +1,81 @@
+{
+  "theme": "medium-light",
+  "scale": 0.625,
+  "boxes": {
+    "home": [
+      123,
+      12,
+      25,
+      26
+    ],
+    "new_notifications": [
+      1614,
+      11,
+      27,
+      28
+    ],
+    "search_for_tools_help_and_more": [
+      1654,
+      12,
+      28,
+      28
+    ],
+    "arrange_documents": [
+      1710,
+      13,
+      31,
+      26
+    ],
+    "switch_workspace": [
+      1757,
+      12,
+      29,
+      28
+    ],
+    "swap_fill_and_stroke": [
+      134,
+      548,
+      20,
+      21
+    ],
+    "default_fill_and_stroke": [
+      80,
+      600,
+      20,
+      19
+    ],
+    "gradient_mode": [
+      106,
+      625,
+      24,
+      24
+    ],
+    "change_screen_mode": [
+      99,
+      685,
+      37,
+      30
+    ],
+    "edit_toolbar": [
+      104,
+      730,
+      29,
+      21
+    ],
+    "draw_normal": [
+      80,
+      656,
+      25,
+      24
+    ],
+    "draw_behind": [
+      105,
+      656,
+      25,
+      24
+    ]
+  },
+  "disabled": [
+    "draw_inside"
+  ]
+}

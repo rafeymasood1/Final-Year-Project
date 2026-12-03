@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from dydact.course.model import load_lesson
 from dydact.course.speech import CourseSpeech, synthesize
+from dydact.course.hero import text_phrases
 from dydact.paths import CURRICULUM
 
 
@@ -24,7 +25,9 @@ def main():
     args = parser.parse_args()
     lesson = load_lesson(args.lesson)
     if args.prepare_all:
-        for i, text in enumerate([s.say for s in lesson.steps] + [lesson.summary], 1):
+        texts = [chunk for step in lesson.steps
+                 for chunk in (text_phrases(step.say) if step.type == "info" else (step.say,))]
+        for i, text in enumerate(texts + [lesson.summary], 1):
             if text:
                 print(f"{i}: {synthesize(text)}", flush=True)
         return
@@ -36,7 +39,7 @@ def main():
     app.aboutToQuit.connect(speech.close)
     text = lesson.steps[args.step - 1].say
     print(text, flush=True)
-    speech.say(text)
+    speech.say(text, synchronized=lesson.steps[args.step-1].type == "info")
     timer = QTimer(interval=100)
     timer.timeout.connect(lambda: app.quit() if not speech.busy else None)
     timer.start()

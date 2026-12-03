@@ -13,7 +13,9 @@ The "-" and "×" buttons hide the dialog and leave the D button available.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, QStringListModel, Qt, Signal, Slot
+from ctypes import wintypes
+
+from PySide6.QtCore import QRect, QStringListModel, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -93,12 +95,19 @@ class PromptBox(QWidget):
     quit_requested = Signal()
     mode_changed = Signal(str)  # "query" | "course" | "settings"
     folded = Signal()
+    lesson_focus_requested = Signal()
+    course_details_changed = Signal()
     settings_changed = Signal(bool, int)  # fast_capture, hide_delay_ms
 
     def __init__(self, screen, suggestions: list[str] = (), width: int = PANEL_W):
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self._restoring_app = False
+        self._course_compact = False
+        self._course_details = False
+        self.course_entry_guard = None
         self.setStyleSheet(STYLE)
         self._screen = screen
         self._panel_w = width
@@ -176,7 +185,7 @@ class PromptBox(QWidget):
         self.compact_back = QPushButton("Back", cursor=Qt.PointingHandCursor)
         self.compact_replay = QPushButton("Replay", cursor=Qt.PointingHandCursor)
         self.compact_mute = QPushButton("Mute", cursor=Qt.PointingHandCursor)
-        self.compact_next = QPushButton("I did it", cursor=Qt.PointingHandCursor)
+        self.compact_next = QPushButton("Continue", cursor=Qt.PointingHandCursor)
         for button, source in ((self.compact_back, self.course_page.back_btn),
                                (self.compact_replay, self.course_page.replay_btn),
                                (self.compact_mute, self.course_page.mute_btn),
@@ -191,12 +200,30 @@ class PromptBox(QWidget):
         self.menu_replay = QPushButton("Replay narration", objectName="item")
         self.menu_mute = QPushButton("Mute narration", objectName="item")
         self.menu_back = QPushButton("Previous step", objectName="item")
+        self.menu_overview = QPushButton("Course overview", objectName="item")
+        self.menu_pause = QPushButton("Pause lesson", objectName="item")
+        self.menu_pause.clicked.connect(lambda: self._course_action(self.course_page.pause_btn))
+        menu_layout.insertWidget(0, self.menu_pause)
+        self.menu_pause.hide()
+        self.menu_overview.clicked.connect(lambda: self._course_action(self.course_page.overview_btn))
+        menu_layout.insertWidget(0, self.menu_overview)
+        self.menu_overview.hide()
         for index, (button, source) in enumerate(((self.menu_replay, self.course_page.replay_btn),
                                                 (self.menu_mute, self.course_page.mute_btn),
                                                 (self.menu_back, self.course_page.back_btn))):
             button.clicked.connect(lambda _=False, source=source: self._course_action(source))
             menu_layout.insertWidget(index, button)
             button.hide()
+
+        self.menu_details = QPushButton("Step details and help", objectName="item")
+        self.menu_details.clicked.connect(self._toggle_course_details)
+        menu_layout.insertWidget(0, self.menu_details)
+        self.menu_details.hide()
+        self.course_page.help_btn.toggled.connect(self._help_visibility_changed)
+        self.menu_next = QPushButton("Skip step", objectName="item")
+        self.menu_next.clicked.connect(lambda: self._course_action(self.course_page.next_btn))
+        menu_layout.insertWidget(1, self.menu_next)
+        self.menu_next.hide()
 
         root = QVBoxLayout(self)
         root.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
@@ -210,6 +237,24 @@ class PromptBox(QWidget):
         self.esc_pressed = QShortcut(QKeySequence(Qt.Key_Escape), self).activated
         screen.availableGeometryChanged.connect(self.dock)  # taskbar moved / resized
         self._fit()
+        for button in self.findChildren(QPushButton):
+            button.clicked.connect(self._schedule_lesson_focus)
+
+    def _schedule_lesson_focus(self):
+        # Run after the button's action has updated the course/mode state.
+        QTimer.singleShot(0, self._request_lesson_focus)
+
+    def _request_lesson_focus(self):
+        if self.mode == "course" and not self.course_page.on_home and not self.course_page._paused:
+            self.lesson_focus_requested.emit()
+
+    def nativeEvent(self, event_type, message):
+        if (event_type in (b"windows_generic_MSG", b"windows_dispatcher_MSG")
+                and self.mode == "course" and not self.course_page.on_home):
+            msg = wintypes.MSG.from_address(int(message))
+            if msg.message == 0x0021:  # WM_MOUSEACTIVATE
+                return True, 3  # MA_NOACTIVATE: deliver the click, preserve keyboard focus.
+        return super().nativeEvent(event_type, message)
 
     # ---- pages ----
     def _build_query(self, suggestions) -> QWidget:
@@ -272,6 +317,10 @@ class PromptBox(QWidget):
 
     @Slot(str)
     def show_mode(self, mode: str):
+        if mode == "course" and self.course_entry_guard is not None and not self.course_entry_guard():
+            self.menu.hide()
+            self._fit()
+            return
         self._mode = mode
         self.menu.hide()
         for k, page in self._pages.items():
@@ -301,6 +350,14 @@ class PromptBox(QWidget):
             b.style().polish(b)
         self._fit()
 
+    def restore_after_app(self):
+        """Show the preserved view without activating Query or changing modes."""
+        self._restoring_app = True
+        try:
+            self.show()
+        finally:
+            self._restoring_app = False
+
     @property
     def mode(self) -> str | None:
         return self._mode
@@ -314,11 +371,32 @@ class PromptBox(QWidget):
         source.click()
         self._fit()
 
+    def set_course_compact(self, active):
+        if self._course_compact != active:
+            self._course_compact = active
+            self._fit()
+
+    def reset_course_details(self):
+        self._course_details = False
+
+    def _help_visibility_changed(self, visible):
+        self._course_details = visible
+        self._fit()
+
+    def _toggle_course_details(self):
+        self._course_details = not self._course_details
+        self.menu.hide()
+        self.course_page.help_btn.setChecked(self._course_details)
+        self._fit()
+        self.course_details_changed.emit()
+
     def _sync_surfaces(self):
         page = self.course_page
         immersive = self._mode == "course" and page.immersive
-        has_content = self._mode != "course" or bool(page.text.text().strip() or page.hint.text().strip())
-        self.card.setVisible(self._mode is not None and not immersive and has_content)
+        home = self._mode == "course" and page.on_home
+        compact = self._mode == "course" and not home and self._course_compact and not page._paused
+        has_content = self._mode != "course" or home or bool(page.text.text().strip() or page.hint.text().strip())
+        self.card.setVisible(self._mode is not None and not immersive and has_content and (not compact or self._course_details))
         needs_action = not page.next_btn.isHidden() and page.next_btn.isEnabled()
         self.course_controls.setVisible(immersive and needs_action)
         self.compact_back.setVisible(page.back_btn.isEnabled())
@@ -326,12 +404,25 @@ class PromptBox(QWidget):
         self.compact_mute.setText(page.mute_btn.text())
         self.compact_replay.setEnabled(page.replay_btn.isEnabled())
         self.compact_replay.setToolTip(page.replay_btn.toolTip())
-        self.menu_replay.setVisible(immersive)
+        self.menu_details.setVisible(compact)
+        self.menu_details.setText("Hide step details" if self._course_details else "Step details and help")
+        self.menu_next.setVisible(compact and page.next_btn.isEnabled())
+        self.menu_replay.setVisible(immersive or compact)
         self.menu_replay.setEnabled(page.replay_btn.isEnabled())
-        self.menu_mute.setVisible(immersive)
+        self.menu_mute.setVisible(immersive or compact)
         self.menu_mute.setText("Unmute narration" if page.mute_btn.isChecked() else "Mute narration")
-        self.menu_back.setVisible(immersive and page.back_btn.isEnabled())
-        if self._mode == "course":
+        self.menu_back.setVisible((immersive or compact) and page.back_btn.isEnabled())
+        self.menu_overview.setVisible(self._mode == "course" and not home)
+        self.menu_pause.setVisible(self._mode == "course" and not home and not page.pause_btn.isHidden())
+        self.menu_pause.setText("Resume lesson" if page._paused else "Pause lesson")
+        if home:
+            area = self._screen.availableGeometry()
+            card_width = min(620, area.width()-2*MARGIN)
+            menu_height = self.menu.layout().totalSizeHint().height()+8 if not self.menu.isHidden() else 0
+            page.home.setFixedHeight(max(220, min(610, area.height()-LOGO-2*MARGIN-80-menu_height)))
+            self.title.setText("Course library")
+        elif self._mode == "course":
+            self.title.setText(TITLES["course"])
             text_width = page.text.fontMetrics().horizontalAdvance(page.text.text())
             card_width = max(310, min(self._panel_w + 20, text_width + 36))
         else:
@@ -408,7 +499,7 @@ class PromptBox(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         self.dock()
-        if self._mode == "query":
+        if self._mode == "query" and not self._restoring_app:
             self.activateWindow()
             self.input.setFocus()
 

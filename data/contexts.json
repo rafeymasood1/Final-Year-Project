@@ -38,6 +38,72 @@
     "view": ["hand", "rotate_view", "print_tiling_tool"],
     "objects_on_path": ["objects_on_path_tool"]
   },
+  "anchored_controls": {
+    "fill_and_stroke_left": {
+      "anchors": [
+        "default_fill_and_stroke",
+        "swap_fill_and_stroke"
+      ],
+      "anchor_delta": [
+        88,
+        -80
+      ],
+      "bounds": [
+        -12,
+        -96,
+        72,
+        72
+      ]
+    },
+    "fill_and_stroke_right": {
+      "anchors": [
+        "default_fill_and_stroke",
+        "swap_fill_and_stroke"
+      ],
+      "anchor_delta": [
+        88,
+        -80
+      ],
+      "bounds": [
+        24,
+        -58,
+        72,
+        72
+      ]
+    },
+    "color_mode": {
+      "anchors": [
+        "default_fill_and_stroke",
+        "swap_fill_and_stroke"
+      ],
+      "anchor_delta": [
+        88,
+        -80
+      ],
+      "bounds": [
+        -14,
+        32,
+        28,
+        28
+      ]
+    },
+    "none_mode": {
+      "anchors": [
+        "default_fill_and_stroke",
+        "swap_fill_and_stroke"
+      ],
+      "anchor_delta": [
+        88,
+        -80
+      ],
+      "bounds": [
+        68,
+        32,
+        28,
+        28
+      ]
+    }
+  },
   "always": [
     "home", "new_notifications", "search_for_tools_help_and_more", "arrange_documents", "switch_workspace",
     "selection", "lasso", "magic_wand_tool", "curvature_pen_tool", "artboard_tool", "zoom", "blend",
@@ -50,17 +116,66 @@
     "layers": {
       "open_with": "layers",
       "menu": "menu.window.layers",
-      "elements": [
-        "create_new_layer", "create_new_sublayer", "locate_object", "make_release_clipping_mask",
-        "collect_for_export", "delete_selection", "toggles_visibility", "toggles_lock",
-        "click_to_target_drag_to_move_appearance", "apply_filter"
-      ]
+      "elements": {
+        "save_selection": {
+        "control_type": "ButtonControl",
+        "name": "Save Selection"
+      },
+      "create_new_layer": {
+          "control_type": "ButtonControl",
+          "name": "Create New Layer"
+        },
+        "create_new_sublayer": {
+          "control_type": "ButtonControl",
+          "name": "Create New Sublayer"
+        },
+        "locate_object": {
+          "control_type": "ButtonControl",
+          "name": "Locate Object"
+        },
+        "make_release_clipping_mask": {
+          "control_type": "ButtonControl",
+          "name": "Make/Release Clipping Mask"
+        },
+        "collect_for_export": {
+          "control_type": "ButtonControl",
+          "name": "Collect For Export"
+        },
+        "delete_selection": {
+          "control_type": "ButtonControl",
+          "name": "Delete Selection"
+        },
+        "toggles_visibility": {
+          "control_type": "ButtonControl",
+          "name": "Toggles Visibility \\(Ctrl-click to toggle view mode\\)"
+        },
+        "toggles_lock": {
+          "control_type": "ButtonControl",
+          "name": "Toggles Lock \\(editable when blank\\)"
+        },
+        "click_to_target_drag_to_move_appearance": {
+          "control_type": "ButtonControl",
+          "name": "Click to target, drag to move appearance"
+        },
+        "apply_filter": {
+          "control_type": "ButtonControl",
+          "name": "Apply Filter"
+        }
+      },
+      "tab_selector": {
+        "control_type": "TabItemControl|ButtonControl|TextControl",
+        "name": "Layers"
+      },
+      "control_scope": {
+        "control_type": "PaneControl",
+        "name": "AdobeLayerPalette"
+      }
     },
     "properties": {
       "open_with": "properties",
       "menu": "menu.window.properties",
       "tab_selector": {
-        "control_type": "TabItemControl",
+        "control_type": "TabItemControl|ButtonControl|TextControl",
         "name": "Properties"
       },
       "elements": {
@@ -81,8 +196,8 @@
           "name": "Transform More Options"
         },
         "fill": {
-          "control_type": "ButtonControl",
-          "name": "Fill"
+          "control_type": "ButtonControl|ComboBoxControl",
+          "name": "\\s*Fill(?:\\s+Colou?r)?(?:\\s*:.*)?\\s*"
         },
         "stroke": {
           "control_type": "ButtonControl",
@@ -262,6 +377,24 @@
         "control_type": "PaneControl",
         "name": "AdobePropertiesPanel"
       }
+    },
+    "libraries": {
+      "open_with": "libraries",
+      "menu": "menu.window.libraries",
+      "tab_selector": {
+        "control_type": "TabItemControl|ButtonControl|TextControl",
+        "name": "Libraries"
+      },
+      "elements": []
+    },
+    "comments": {
+      "open_with": "comments",
+      "menu": "menu.window.comments",
+      "tab_selector": {
+        "control_type": "TabItemControl|ButtonControl|TextControl",
+        "name": "Comments"
+      },
+      "elements": []
     },
     "appearance": {
       "open_with": null,
@@ -1182,10 +1315,17 @@
       "menu.window.css_properties", "menu.window.learn", "menu.effect.warp"
     ]
   },
+  "control_verification": {
+    "application": "Adobe Illustrator 2026",
+    "date": "2026-12-02",
+    "workspace": "Advanced two-column toolbar",
+    "tool_groups": "All 20 group entries checked against visible tool flyouts; Objects on Path has no flyout.",
+    "layers": "Live AdobeLayerPalette accessibility tree: toolbar buttons, Apply Filter, visibility/lock/target row controls, and Save Selection.",
+    "panel_tabs": "Live Properties, Layers, Libraries and Comments tab labels; Transform More Options verified within AdobePropertiesPanel for the selected test rectangle.",
+    "dynamic_swatches": "Two-column geometry relative to Default Fill and Stroke plus Swap Fill and Stroke; other layouts return no result."
+  },
   "verify": [
-    "Check each group by long-pressing the tool in YOUR workspace; grouping differs between Basic/Advanced and custom toolbars.",
-    "objects_on_path_tool: group unknown, kept alone until confirmed.",
-    "apply_filter, save, horizontal_more: panel placement is a guess; confirm where these icons actually appear.",
+    "Custom toolbars and Illustrator versions other than the checked 2026 Advanced two-column layout may regroup tools. See control_verification for the verified configuration.",
     "Native menu paths and shortcuts were captured from live Illustrator popups. The crawl omits open and recent document names and installed and recent font lists. Commands retained from previous builds may require a separate check."
   ]
 }

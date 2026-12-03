@@ -1,4 +1,4 @@
-"""Bounded UIA probe run in a disposable process so an unresponsive app cannot hang search."""
+"""Fresh UIA reads in a reusable worker, terminated on timeout so search cannot hang."""
 
 import ctypes
 import json
@@ -151,32 +151,71 @@ def _scoped_probe(roots, monitor, selector, scope):
     pane_name = client.CreatePropertyCondition(
         auto.PropertyId.NameProperty, scope["name"]
     )
-    control_type = next(
-        value
-        for value, name in auto.ControlTypeNames.items()
-        if name == selector["control_type"]
-    )
-    kind = client.CreatePropertyCondition(
-        auto.PropertyId.ControlTypeProperty, control_type
-    )
+    kinds = [client.CreatePropertyCondition(auto.PropertyId.ControlTypeProperty, value)
+             for value, name in auto.ControlTypeNames.items()
+             if fullmatch(selector["control_type"], name, IGNORECASE)]
+    if not kinds:
+        return []
+    kind = kinds[0]
+    for other in kinds[1:]:
+        kind = client.CreateOrCondition(kind, other)
+    visible_scopes = []
+    disabled = []
     for _, root in roots:
-        pane = auto.Control.CreateControlFromElement(
-            root.Element.FindFirst(descendants, pane_name)
-        )
-        if pane is None:
-            continue
-        scope_node = _control_node(pane, monitor)
-        if scope_node is None or not _matches(scope_node, scope):
-            continue
-        matches = pane.Element.FindAll(descendants, kind)
-        for i in range(matches.Length):
-            control = auto.Control.CreateControlFromElement(matches.GetElement(i))
-            if not fullmatch(selector["name"], control.Name or "", IGNORECASE):
+        panes = root.Element.FindAll(descendants, pane_name)
+        for j in range(panes.Length):
+            try:
+                pane = auto.Control.CreateControlFromElement(panes.GetElement(j))
+                scope_node = _control_node(pane, monitor) if pane else None
+                if scope_node is None or not _matches(scope_node, scope):
+                    continue
+                visible_scopes.append(scope_node)
+                candidates = pane.Element.FindAll(descendants, kind)
+            except Exception:
+                log.debug("Properties pane changed during lookup", exc_info=True)
+                continue
+            for i in range(candidates.Length):
+                try:
+                    control = auto.Control.CreateControlFromElement(candidates.GetElement(i))
+                    if not fullmatch(selector["name"], control.Name or "", IGNORECASE):
+                        continue
+                    node = _control_node(control, monitor)
+                    if node and _matches(node, selector):
+                        if control.IsEnabled:
+                            return [scope_node, node]
+                        disabled.append({**node, "enabled": False})
+                except Exception:
+                    log.debug("Properties control changed during lookup", exc_info=True)
+    # Hidden/stale duplicates must not prevent searching a later visible pane.
+    return visible_scopes + disabled
+
+
+def _targeted_probe(roots, monitor, selector):
+    """Ask the provider for matching control types across the whole app tree.
+
+    The layout inventory's 600-node/depth limit can miss tabs in the right
+    dock. Target lookup must not interpret that truncated inventory as absence.
+    """
+    from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
+
+    client = CreateObject(CUIAutomation, interface=IUIAutomation)
+    kinds = [client.CreatePropertyCondition(auto.PropertyId.ControlTypeProperty, value)
+             for value, name in auto.ControlTypeNames.items()
+             if fullmatch(selector["control_type"], name, IGNORECASE)]
+    if not kinds:
+        return []
+    condition = kinds[0]
+    for kind in kinds[1:]:
+        condition = client.CreateOrCondition(condition, kind)
+    for _, root in roots:
+        candidates = root.Element.FindAll(4, condition)  # TreeScope_Descendants
+        for i in range(candidates.Length):
+            control = auto.Control.CreateControlFromElement(candidates.GetElement(i))
+            if not fullmatch(selector.get("name", ".*"), control.Name or "", IGNORECASE):
                 continue
             node = _control_node(control, monitor)
             if node and _matches(node, selector) and control.IsEnabled:
-                return [scope_node, node]
-        return [scope_node]
+                return [node]
     return []
 
 
@@ -195,6 +234,8 @@ def probe(processes, monitor, selector=None, scope=None):
         roots.sort(key=lambda pair: pair[0], reverse=True)
         if selector and scope:
             return _scoped_probe(roots, monitor, selector, scope)
+        if selector and selector.get("control_type"):
+            return _targeted_probe(roots, monitor, selector)
         pending = deque((control, 0, i > 0) for i, (_, control) in enumerate(roots))
         while pending and len(nodes) < 600:
             control, depth, floating = pending.popleft()
@@ -215,7 +256,33 @@ def probe(processes, monitor, selector=None, scope=None):
     return [] if selector else nodes + native
 
 
-if __name__ == "__main__":
+def serve(source, destination):
+    """Keep imports warm, but reacquire windows and controls for every request."""
+    from contextlib import redirect_stdout
+    for line in source:
+        args = {}
+        try:
+            payload = json.loads(line)
+            if not isinstance(payload, dict):
+                raise ValueError('Accessibility request must be an object')
+            args = payload
+            with redirect_stdout(sys.stderr):
+                state = [] if args.get('warm') else probe(args['processes'], args['monitor'],
+                                                         args.get('selector'), args.get('scope'))
+            result = {'request': args['request'], 'state': state}
+        except Exception as error:
+            result = {'request': args.get('request'), 'error': str(error)}
+        destination.write(json.dumps(result)+'\n')
+        destination.flush()
+
+
+if __name__ == "__main__" and '--serve' in sys.argv:
+    # Keep one apartment alive for uiautomation's thread-local client. Each
+    # probe still reacquires windows/controls, but its nested initializer cannot
+    # tear down the reusable client's COM apartment between requests.
+    with auto.UIAutomationInitializerInThread():
+        serve(sys.stdin, sys.stdout)
+elif __name__ == "__main__":
     args = json.load(sys.stdin)
     print(
         json.dumps(

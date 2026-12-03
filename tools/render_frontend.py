@@ -39,7 +39,7 @@ def main():
     )
     for name, text, immersive, next_visible in states:
         page.set_state("Take a tour of the app", "Step 4 of 18", text, (3, 18), True,
-                       "I did it" if name == "practice" else "Skip")
+                       "Continue" if name == "practice" else "Skip")
         page.set_immersive(immersive)
         page.set_next_visible(next_visible)
         page.set_voice_status("Andrew · neural voice")

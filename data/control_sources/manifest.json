@@ -1,0 +1,226 @@
+{
+  "app": "Adobe Illustrator 2026",
+  "controls": {
+    "home": {
+      "file": "home.svg",
+      "source": "Plug-ins/Extensions/AppBarControls.aip",
+      "asset": "S_Home_18_N@2x",
+      "viewBox": "0 0 36 36",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/home-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "new_notifications": {
+      "file": "new_notifications.svg",
+      "source": "Plug-ins/Extensions/AppBarControls.aip",
+      "asset": 47,
+      "viewBox": "0 0 36 36",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/new_notifications-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "search_for_tools_help_and_more": {
+      "file": "search_for_tools_help_and_more.svg",
+      "source": "Plug-ins/Extensions/AppBarControls.aip",
+      "asset": "S_Search_18_N@2x",
+      "viewBox": "0 0 36 36",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/search_for_tools_help_and_more-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "arrange_documents": {
+      "file": "arrange_documents.svg",
+      "source": "Plug-ins/Extensions/AppBarControls.aip",
+      "asset": "S_AB4UpGrid_Lg_N@2x",
+      "viewBox": "0 0 44 36",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/arrange_documents-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "switch_workspace": {
+      "file": "switch_workspace.svg",
+      "source": "Plug-ins/Extensions/AppBarControls.aip",
+      "asset": 40,
+      "viewBox": "0 0 36 36",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/switch_workspace-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "swap_fill_and_stroke": {
+      "file": "swap_fill_and_stroke.svg",
+      "source": "Plug-ins/Extensions/PaintStyle.aip",
+      "asset": "SP_FBColorSwapper_Xs_N@2x",
+      "viewBox": "0 0 26 26",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/swap_fill_and_stroke-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "default_fill_and_stroke": {
+      "file": "default_fill_and_stroke.svg",
+      "source": "Plug-ins/Illustrator UI/AIToolBoxUI.aip",
+      "asset": "S_FillStrokeDefault_Xs_N@2x",
+      "viewBox": "0 0 26 26",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/default_fill_and_stroke-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "gradient_mode": {
+      "file": "gradient_mode.svg",
+      "source": "Plug-ins/Extensions/PaintStyle.aip",
+      "asset": "S_Gradient_Xs_N@2x",
+      "viewBox": "0 0 26 26",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/gradient_mode-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "change_screen_mode": {
+      "file": "change_screen_mode.svg",
+      "source": "Plug-ins/Illustrator UI/AIToolBoxUI.aip",
+      "asset": "S_StandardScreen_Lg_N@2x",
+      "viewBox": "0 0 44 36",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/change_screen_mode-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "edit_toolbar": {
+      "file": "edit_toolbar.svg",
+      "source": "Plug-ins/Illustrator UI/AIToolBoxUI.aip",
+      "asset": "S_More_16x10_N@2x",
+      "viewBox": "0 0 32 20",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/edit_toolbar-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "draw_normal": {
+      "file": "draw_normal.svg",
+      "source": "Plug-ins/Illustrator UI/AIToolBoxUI.aip",
+      "asset": "S_DrawNormal_Xs_N@2x",
+      "viewBox": "0 0 26 26",
+      "captures": {
+        "medium-light_selected": {
+          "file": "captures/draw_normal-medium-light_selected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "draw_behind": {
+      "file": "draw_behind.svg",
+      "source": "Plug-ins/Illustrator UI/AIToolBoxUI.aip",
+      "asset": "S_DrawBehind_Xs_N@2x",
+      "viewBox": "0 0 26 26",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/draw_behind-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 native capture, 125% Windows scaling, 2026-12-02"
+        }
+      }
+    },
+    "draw_inside": {
+      "file": "draw_inside.svg",
+      "source": "Plug-ins/Illustrator UI/AIToolBoxUI.aip",
+      "asset": "S_DrawInside_Xs_N@2x",
+      "viewBox": "0 0 26 26",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/draw_inside-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "Illustrator 2026 selected rectangle, Selection tool; 125% scaling; 2026-12-02"
+        }
+      }
+    },
+    "properties": {
+      "file": "properties.svg",
+      "source": "User-supplied Illustrator collapsed dock screenshot, 2026-12-02",
+      "asset": "properties dock icon",
+      "viewBox": "0 0 48 48",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/properties-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "User-supplied collapsed dock screenshot"
+        }
+      }
+    },
+    "comments": {
+      "file": "comments.svg",
+      "source": "User-supplied Illustrator collapsed dock screenshot, 2026-12-02",
+      "asset": "comments dock icon",
+      "viewBox": "0 0 48 48",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/comments-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "User-supplied collapsed dock screenshot"
+        }
+      }
+    },
+    "layers": {
+      "file": "layers.svg",
+      "source": "User-supplied Illustrator collapsed dock screenshot, 2026-12-02",
+      "asset": "layers dock icon",
+      "viewBox": "0 0 48 48",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/layers-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "User-supplied collapsed dock screenshot"
+        }
+      }
+    },
+    "libraries": {
+      "file": "libraries.svg",
+      "source": "User-supplied Illustrator collapsed dock screenshot, 2026-12-02",
+      "asset": "libraries dock icon",
+      "viewBox": "0 0 48 48",
+      "captures": {
+        "medium-light_unselected": {
+          "file": "captures/libraries-medium-light_unselected.png",
+          "pixel_scale": 0.625,
+          "source": "User-supplied collapsed dock screenshot"
+        }
+      }
+    }
+  }
+}

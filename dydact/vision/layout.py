@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..paths import DATA, ROOT
+from ..paths import DATA
 
 
 def matches(node, selector):
@@ -163,27 +163,23 @@ class LayoutDetector:
         self.error = ""
         self._key = None
         self._checked = 0
+        from ..worker import JsonWorker
+        self._client = JsonWorker([sys.executable, '-u', '-m', 'dydact.vision.layout_uia', '--serve'],
+                                  label='Accessibility worker', default_timeout=self.timeout_seconds)
+
+    def close(self):
+        self._client.close()
+
+    def warm(self):
+        """Pay import/COM startup in the background, without touching the application."""
+        try:
+            self._client.request({'warm': True})
+        except (TimeoutError, OSError, ValueError, RuntimeError):
+            pass  # The next real lookup reconnects; warmup cannot disable guidance.
 
     def _probe(self, *, timeout=None, **options):
-        result = subprocess.run(
-            [sys.executable, "-m", "dydact.vision.layout_uia"],
-            input=json.dumps(
-                {
-                    "processes": self.profile.get("processes", []),
-                    "monitor": self.monitor,
-                    **options,
-                }
-            ),
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=self.timeout_seconds if timeout is None else timeout,
-            cwd=str(ROOT),
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        if result.returncode:
-            raise RuntimeError(result.stderr.strip() or "UIA probe failed")
-        return json.loads(result.stdout)
+        return self._client.request({'processes': self.profile.get('processes', []),
+                                     'monitor': self.monitor, **options}, timeout=timeout)
 
     def detect(self, visible, frame=None):
         rows, cols = np.where(visible)
@@ -206,7 +202,7 @@ class LayoutDetector:
             try:
                 self.nodes = self._probe()
                 self.error = ""
-            except subprocess.TimeoutExpired:
+            except (subprocess.TimeoutExpired, TimeoutError):
                 self.nodes = []
                 self.error = f"Accessibility probe timed out after {self.timeout_seconds:g}s; canvas detection is unverified"
             except (ValueError, OSError, RuntimeError) as ex:
@@ -217,18 +213,21 @@ class LayoutDetector:
             layout.status += "; " + self.error
         return layout
 
-    def visible_control(self, selector, visible, *, refresh=False, scope=None):
+    def visible_control(self, selector, visible, *, refresh=False, scope=None, timeout=None):
+        self.last_scope_bounds = None
+        self.control_scope_bounds = []
+        self.control_disabled = False
         try:
             nodes = (
                 self._probe(
                     selector=selector,
                     scope=scope,
-                    timeout=max(self.timeout_seconds, 4) if scope else None,
+                    timeout=max(self.timeout_seconds, 4) if timeout is None else timeout,
                 )
                 if refresh
                 else self.nodes
             )
-        except (subprocess.TimeoutExpired, ValueError, OSError, RuntimeError):
+        except (subprocess.TimeoutExpired, TimeoutError, ValueError, OSError, RuntimeError):
             return None, False
         height, width = visible.shape
         scope_visible = False
@@ -245,6 +244,11 @@ class LayoutDetector:
                 ):
                     if is_scope:
                         scope_visible = True
+                        self.last_scope_bounds = [left, top, right-left, bottom-top]
+                        self.control_scope_bounds.append(self.last_scope_bounds)
                     else:
+                        if node.get("enabled") is False:
+                            self.control_disabled = True
+                            continue
                         return [left, top, right - left, bottom - top], scope_visible
         return None, scope_visible

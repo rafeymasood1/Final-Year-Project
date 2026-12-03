@@ -1,0 +1,179 @@
+{
+  "app": "illustrator",
+  "id": "arrange-tiles",
+  "title": "2. Arrange a color study",
+  "goal": "Move, undo, duplicate, and recolor three tiles.",
+  "steps": [
+    {
+      "type": "info",
+      "title": "Turn one tile into a composition",
+      "say": "Now we'll turn your tile into a small composition. You'll move it, undo a move, and create copies. The goal is three separate shapes with space between them, using colors you choose.",
+      "visual": "color_study",
+      "help": ""
+    },
+    {
+      "type": "try",
+      "title": "Pick up where you left off",
+      "instruction": "Keep your colored rectangle document open.",
+      "say": "Use the colored tile from the previous lesson to begin your composition.",
+      "screen_context": "document_ready",
+      "screen_variants": {
+        "ready": {
+          "instruction": "Your starting tile is ready.",
+          "say": "Your starting tile is ready."
+        },
+        "missing_document": {
+          "instruction": "Open your colored-tile document from lesson one.",
+          "say": "There is no document open. Open the colored-tile document you made in lesson one."
+        },
+        "missing_artwork": {
+          "instruction": "Open the document containing your colored tile.",
+          "say": "This document does not contain the starting tile yet. Open your colored-tile document from lesson one."
+        }
+      },
+      "success": "The colored tile from lesson one is visible.",
+      "help": "Choose lesson 1 in the lesson selector if you need help creating the starting tile. Switching lessons does not delete your artwork.",
+      "completion": {
+        "kind": "document_ready",
+        "min_rectangles": 1
+      }
+    },
+    {
+      "type": "do",
+      "title": "Use the whole-object arrow",
+      "instruction": "Click the highlighted Selection tool.",
+      "say": "Choose Selection so you can move the whole tile.",
+      "success": "The solid-arrow Selection tool is active.",
+      "help": "Press V if the highlight is unavailable; the course detects the shortcut.",
+      "target": "selection",
+      "completion": {
+        "kind": "shortcut",
+        "keys": "v"
+      }
+    },
+    {
+      "type": "try",
+      "title": "Move, without resizing",
+      "instruction": "Drag the tile's edge to the left side of the artboard.",
+      "say": "Drag from the edge of the tile, between the small handles. Move it toward the left of the artboard and release. Leave it fully on the page.",
+      "success": "The same tile in a new position, with the same size.",
+      "help": "If the tile stretched, you dragged a handle. Press Ctrl+Z, then drag from the middle of an edge instead.",
+      "completion": {
+        "kind": "moved",
+        "baseline_previous": true
+      }
+    },
+    {
+      "type": "try",
+      "title": "Try the safety net",
+      "instruction": "Press Ctrl+Z once.",
+      "say": "Undo that move with Control plus Z. Your tile should return to where it was. Undo lets you try things without starting over.",
+      "success": "The tile returns to its previous position.",
+      "help": "If nothing changes, do not keep pressing Undo. Continue with the tile you have. If you removed it, use Edit > Redo.",
+      "completion": {
+        "kind": "undo",
+        "keys": "ctrl+z"
+      }
+    },
+    {
+      "type": "try",
+      "title": "Make a second tile",
+      "instruction": "Hold Alt, drag the tile's edge beside the original, release the mouse, then Alt.",
+      "say": "Hold Alt and drag your tile beside the original. Release the mouse before releasing Alt. This creates a copy; the original stays in place.",
+      "success": "Two separate rectangles.",
+      "help": "If the original only moved, press Ctrl+Z and try again with Alt held throughout the drag. Drag from an edge, away from the resize handles.",
+      "completion": {
+        "kind": "duplicated"
+      }
+    },
+    {
+      "type": "do",
+      "title": "Open the copy settings",
+      "instruction": "Click the highlighted Properties button or tab.",
+      "say": "Keep the new copy selected and open Properties. We will change only its color.",
+      "screen_context": "guidance",
+      "success": "Properties shows settings for the selected copy.",
+      "help": "If neither tile is selected, press V and click the second tile before continuing.",
+      "target": "properties"
+    },
+    {
+      "type": "do",
+      "title": "Change the copy, not the original",
+      "instruction": "Click the highlighted Fill control.",
+      "say": "Open Fill for the selected copy.",
+      "screen_variants": {
+        "properties_open": {
+          "instruction": "Your Properties panel is already open. Click the highlighted Fill control.",
+          "say": "Your Properties panel is already open. Click the highlighted Fill control to change the selected copy's color."
+        }
+      },
+      "success": "The Fill swatches or color picker opens.",
+      "help": "If both tiles change together, they may both be selected. Close the picker, click empty space, then select only the second tile.",
+      "target": "fill"
+    },
+    {
+      "type": "try",
+      "title": "Choose a contrasting color",
+      "say": "Choose a fill color that looks different from the first tile, then click outside the picker to close it.",
+      "instruction": "Choose a different fill color for the selected copy.",
+      "screen_context": "fill",
+      "screen_variants": {
+        "close_picker": {
+          "instruction": "The copy has its new fill color. Click outside the picker to close it.",
+          "say": "The copy now has its new fill color. Click outside the picker to close it."
+        }
+      },
+      "success": "Two tiles with different interior colors.",
+      "help": "Check that the selected control is Fill rather than Stroke if only the outline changed.",
+      "completion": {
+        "kind": "fill_changed",
+        "keys": "esc",
+        "require_popup_closed": true,
+        "baseline_previous": true
+      }
+    },
+    {
+      "type": "try",
+      "title": "Try one yourself",
+      "instruction": "Create a third tile and give it another color.",
+      "say": "Try the sequence without a highlight: select a tile, Alt-drag a copy, then change its Fill. Leave a small gap between all three tiles.",
+      "success": "Three distinct colored rectangles on the artboard.",
+      "help": "Use V for Selection. Alt-drag makes a copy. With the new copy selected, open Properties > Fill to change its interior color. Back revisits guided steps.",
+      "completion": {
+        "kind": "composition",
+        "min_rectangles": 3,
+        "min_colors": 3,
+        "separate": true
+      }
+    },
+    {
+      "type": "try",
+      "title": "Make one design choice",
+      "instruction": "Move a tile until the spacing feels intentional.",
+      "say": "Decide how your three tiles should sit together. Try a row, or stagger them slightly. Keep the shapes on the artboard with visible space between them.",
+      "success": "Three tiles arranged in a way you chose.",
+      "help": "You are moving objects, not handles. If a tile changes size accidentally, use Ctrl+Z and drag its edge again.",
+      "completion": {
+        "kind": "composition_changed",
+        "min_rectangles": 3,
+        "min_colors": 3,
+        "separate": true
+      }
+    },
+    {
+      "type": "try",
+      "title": "Check the composition",
+      "instruction": "Check: three shapes, different colors, visible gaps.",
+      "say": "Keep the three tiles separate, with visible gaps. Leave this file open for the next lesson.",
+      "success": "A three-tile color study that is ready to review.",
+      "help": "If two shapes overlap, move one by its edge. If a color is missing, select that tile and revisit Properties > Fill.",
+      "completion": {
+        "kind": "composition",
+        "min_rectangles": 3,
+        "min_colors": 3,
+        "separate": true
+      }
+    }
+  ],
+  "summary": "Your color study is arranged. Next, learn to inspect it, return to the whole page, and save an editable file."
+}

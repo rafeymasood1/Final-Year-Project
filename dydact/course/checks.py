@@ -1,22 +1,22 @@
-"""Did the learner really do it?  (Not built yet - this is where it goes.)
+"""Compatibility entry points. New canvas checks dispatch through app capabilities.
 
-Three levels, cheapest first:
-  1. click_target     the learner clicked inside the box Guide highlighted (clicks.py - works today)
-  2. screen checks    an icon/panel is now visible, or the artboard region changed (vision/ - works today)
-  3. document checks  ask Illustrator itself (COM / ExtendScript): "does a star exist?", "is the fill red?"
-                      This is the reliable way to verify real work. Add it here as functions
-                      registered in CHECKS, e.g.  CHECKS["object_created"] = lambda ctx: ...
+Legacy imports keep working; Illustrator rule implementations live in its adapter.
 """
-
-from __future__ import annotations
-
-from collections.abc import Callable
-
-CHECKS: dict[str, Callable[[dict], bool]] = {}
+from ..apps.illustrator.canvas.rules import (KINDS, MUTATIONS, near, rectangles,
+    same_document, inside, valid_composition, translated, popup_closed)
+from ..canvas.contracts import Evidence
+from ..canvas.engine import condition_problems, evaluate as canvas_evaluate
 
 
-def run_check(name: str, ctx: dict) -> bool:
-    fn = CHECKS.get(name)
-    if fn is None:
-        raise KeyError(f"no check called {name!r} in course/checks.py")
-    return bool(fn(ctx))
+def rule_problems(rule, *, app="illustrator"):
+    if not rule:
+        return [] if isinstance(rule, dict) else ["completion must be an object"]
+    if isinstance(rule, dict) and rule.get('kind') == 'shortcut':
+        return [] if isinstance(rule.get('keys'), str) and rule['keys'] else ['completion keys must be a shortcut string']
+    return condition_problems(app,rule)
+
+
+def evaluate(rule, before, after, shortcuts=(), undo_target=None, *, app="illustrator"):
+    if rule.get('kind') == 'shortcut':
+        return rule.get('keys') in shortcuts
+    return canvas_evaluate(app, rule, Evidence(before, after, frozenset(shortcuts), undo_target, app)).satisfied
